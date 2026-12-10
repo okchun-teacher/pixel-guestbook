@@ -40,9 +40,9 @@
     if (SCREEN) {
       zMin = Math.min(CW / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
     } else {
-      zMin = Math.max(2, Math.ceil(CW / Wd.W / 2) * 2);
-      zMax = Math.max(zMin + 2, even(CW / 90));
-      Z = clamp(even(CW / 210), zMin, zMax);
+      zMin = 2;
+      zMax = Math.max(zMin + 2, even(Math.min(CW, CH) / 90));
+      Z = clamp(even(Math.min(CW / 210, CH / 330)), zMin, zMax);   // 휴대폰은 가로, PC는 세로 기준
     }
     clampCam();
   }
