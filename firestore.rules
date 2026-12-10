@@ -1,6 +1,6 @@
 rules_version = '2';
 // 픽셀 졸업 방명록 — Firestore 보안 규칙
-// ① 아래 '여기에-선생님-구글메일@gmail.com' 을 관리자 구글 메일로 바꾸고
+// ① 아래 '0904hae@gmail.com' 을 관리자 구글 메일로 바꾸고
 // ② Firebase 콘솔 → Firestore Database → 규칙 탭에 붙여 넣은 뒤 '게시'
 // ⚠ 이 Firebase 프로젝트를 다른 앱도 쓰고 있다면 통째로 덮어쓰지 말고,
 //    아래 '방명록 시작 ~ 방명록 끝' 부분만 기존 규칙의 documents 블록 안에 추가하세요.
@@ -11,7 +11,7 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email in ['여기에-선생님-구글메일@gmail.com'];
+        && request.auth.token.email in ['0904hae@gmail.com'];
     }
 
     // 한 사람의 방명록 한 줄: n(이름) m(한마디) l(캐릭터 모양) t(시간)

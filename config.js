@@ -12,7 +12,7 @@ window.GUESTBOOK_CONFIG = {
   maxMessage: 30,
 
   // 관리자(삭제 권한) 구글 계정 — firestore.rules 에도 똑같이 적어 주세요
-  adminEmails: ['여기에-선생님-구글메일@gmail.com'],
+  adminEmails: ['0904hae@gmail.com'],
 
   // Firebase 웹 앱 설정을 붙여 넣으세요. (README.md 3단계)
   // null 로 두면 '데모 모드' — 이 기기 안에서만 저장되고 가짜 친구들이 돌아다닙니다.
