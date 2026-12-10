@@ -1,0 +1,777 @@
+/* =========================================================
+   app.js — 픽셀 졸업 방명록 메인
+   ========================================================= */
+(function () {
+  'use strict';
+  const CFG = Object.assign({
+    title: '픽셀 졸업 방명록', school: '', banner: '졸업을 축하합니다!',
+    maxName: 8, maxMessage: 30, adminEmails: [], firebase: null
+  }, window.GUESTBOOK_CONFIG || {});
+  const M = window.Minimi, Wd = window.World;
+  const $ = s => document.querySelector(s);
+  const params = new URLSearchParams(location.search);
+  const hash = location.hash.replace('#', '');
+  const SCREEN = params.has('screen') || hash === 'screen';
+  const WANT_ADMIN = params.has('admin') || hash === 'admin';
+  if (SCREEN) document.body.classList.add('screen');
+  const FONT = 'Galmuri11, Galmuri9, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const now = () => performance.now();
+  const len = s => Array.from(s || '').length;
+
+  $('#title').textContent = '🎓 ' + CFG.title;
+  document.title = CFG.title;
+
+  /* ================= 캔버스 · 카메라 ================= */
+  const cv = $('#stage'), ctx = cv.getContext('2d');
+  const bg = Wd.build();
+  let dpr = 1, CW = 0, CH = 0, Z = 4, camX = 0, camY = 0;
+  let zMin = 1, zMax = 10, TOP = 0;
+  const SU = 0.5;   // 캐릭터 도트 1칸 = 맵 0.5칸 (캐릭터가 더 섬세하게)
+  const even = v => Math.max(2, Math.round(v / 2) * 2);   // TOP: 위쪽 제목줄이 가리는 높이(기기 픽셀)
+  let follow = null; // {c, until}
+
+  function resize() {
+    dpr = Math.min(3, window.devicePixelRatio || 1);
+    CW = Math.round(innerWidth * dpr); CH = Math.round(innerHeight * dpr);
+    cv.width = CW; cv.height = CH;
+    TOP = Math.round((SCREEN ? 78 : 58) * dpr);
+    if (SCREEN) {
+      zMin = Math.min(CW / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
+    } else {
+      zMin = Math.max(2, Math.ceil(CW / Wd.W / 2) * 2);
+      zMax = Math.max(zMin + 2, even(CW / 90));
+      Z = clamp(even(CW / 210), zMin, zMax);
+    }
+    clampCam();
+  }
+  function clampCam() {
+    const vw = CW / Z, vh = CH / Z;
+    camX = vw >= Wd.W ? (Wd.W - vw) / 2 : clamp(camX, 0, Wd.W - vw);
+    const top = TOP / Z, vh2 = vh - top;
+    camY = vh2 >= Wd.H ? -top - (vh2 - Wd.H) / 2 : clamp(camY, -top, Wd.H - vh);
+  }
+  function centerOn(x, y) { camX = x - CW / Z / 2; camY = y - CH / Z / 2; clampCam(); }
+  function setZoom(nz, fx, fy) { // fx,fy: 기기 픽셀 기준 고정점
+    const wx = camX + fx / Z, wy = camY + fy / Z;
+    Z = clamp(SCREEN ? nz : even(nz), zMin, zMax);
+    camX = wx - fx / Z; camY = wy - fy / Z; clampCam();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  centerOn(Wd.W / 2, 0); camY = -1e9; clampCam();   // 처음엔 학교가 보이게 맨 위에서 시작
+
+  /* ================= 캐릭터 ================= */
+  const spriteCache = new Map();
+  function sprites(l) {
+    if (!spriteCache.has(l)) {
+      const look = M.decode(l);
+      const fr = [0, 1, 2, 3].map(f => M.render(look, f));
+      spriteCache.set(l, { frames: fr.map(f => f.canvas), w: fr[0].w, h: fr[0].h, foot: fr[0].footY + 1 });
+    }
+    return spriteCache.get(l);
+  }
+  function randomSpot() {
+    for (let i = 0; i < 200; i++) {
+      const x = rand(20, Wd.W - 20), y = rand(130, Wd.H - 20);
+      if (Wd.walkable(x, y)) return [x, y];
+    }
+    return [Wd.W / 2, 300];
+  }
+  const chars = new Map();
+  let myId = null, store = null, initialDone = false, pendingWelcome = false;
+
+  function makeChar(e) {
+    const [x, y] = randomSpot();
+    return {
+      id: e.id, n: e.n, m: e.m, l: e.l, sp: sprites(e.l), x, y, tx: x, ty: y,
+      mode: 'idle', wait: rand(0, 4), wt: 0, blink: rand(1, 5), blinkOn: 0,
+      bubble: null, label: null, labelPx: 0, gatherUntil: 0
+    };
+  }
+  function pickTarget(c) {
+    for (let i = 0; i < 14; i++) {
+      const a = rand(0, Math.PI * 2), d = rand(18, 80);
+      const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d * 0.8;
+      if (Wd.walkable(x, y)) { c.tx = x; c.ty = y; c.mode = 'walk'; return; }
+    }
+    const [x, y] = randomSpot(); c.tx = x; c.ty = y; c.mode = 'walk';
+  }
+  function say(c, text, sec) { c.bubble = { text: String(text), until: now() + sec * 1000 }; }
+
+  const GREET = ['환영해!', '어서 와~', '반가워!', '졸업 축하해!', '와아~', '축하축하!', '꽃길만 걷자!', '왔구나!'];
+  function welcome(c, opts) {
+    opts = opts || {};
+    c.x = Wd.gate.x + rand(-12, 12); c.y = Wd.gate.y - 2;
+    c.tx = Wd.stage.x + rand(-16, 16); c.ty = Wd.stage.y + rand(20, 70);
+    c.mode = 'arrive';
+    if (opts.follow) follow = { c, until: now() + 9000 };
+    if (opts.gather) {
+      const others = [...chars.values()].filter(o => o !== c && o.mode !== 'held')
+        .map(o => ({ o, d: (o.x - c.tx) ** 2 + (o.y - c.ty) ** 2 })).sort((a, b) => a.d - b.d).slice(0, 14);
+      others.forEach(({ o }, i) => {
+        const a = (i / others.length) * Math.PI * 2 + rand(-0.15, 0.15), r = 24 + (i % 2) * 13;
+        o.tx = c.tx + Math.cos(a) * r * 1.25; o.ty = c.ty + Math.sin(a) * r * 0.75;
+        o.mode = 'gather'; o.greet = GREET[i % GREET.length]; o.gatherUntil = now() + 11000;
+      });
+    }
+  }
+
+  /* ================= 데이터 동기화 ================= */
+  function onEntries(list, ready) {
+    const ids = new Set();
+    for (const e of list) {
+      if (!e || !e.id || !e.n || !e.l) continue;
+      ids.add(e.id);
+      let c = chars.get(e.id);
+      if (!c) {
+        c = makeChar(e); chars.set(e.id, c);
+        if (e.id === myId && pendingWelcome) {
+          pendingWelcome = false;
+          welcome(c, { gather: true, follow: true });
+          toast(`${e.n}님, 졸업식 꽃길에 오신 걸 환영해요! 🎉`);
+        } else if (initialDone) {
+          welcome(c, { gather: SCREEN, follow: SCREEN });
+          toast(`${e.n}님이 들어왔어요!`);
+        }
+      } else {
+        if (c.l !== e.l) { c.l = e.l; c.sp = sprites(e.l); burst(c.x, c.y - 20, 30); }
+        if (c.n !== e.n) { c.n = e.n; c.label = null; }
+        if (c.m !== e.m) { c.m = e.m; if (e.id === myId) say(c, c.m, 5); }
+      }
+    }
+    for (const id of [...chars.keys()]) if (!ids.has(id)) chars.delete(id);
+    if (ready) initialDone = true;
+    refreshUI();
+    if ($('#listSheet').classList.contains('open')) renderList();
+  }
+
+  /* ================= 효과(꽃가루) ================= */
+  const parts = [];
+  const PCOL = ['#ff6b6b', '#ffd54a', '#6bb8ff', '#ff9fbe', '#8be08b', '#ffffff', '#c7a2ff'];
+  function burst(x, y, n) {
+    for (let i = 0; i < n; i++) parts.push({ x, y, vx: rand(-40, 40), vy: rand(-70, -20), c: PCOL[i % PCOL.length], life: rand(1.2, 2.2) });
+  }
+
+  /* ================= 업데이트 ================= */
+  function update(dt) {
+    const t = now();
+    for (const c of chars.values()) {
+      c.blink -= dt;
+      if (c.blink < 0) { c.blinkOn = 0.14; c.blink = rand(2.5, 6); }
+      if (c.blinkOn > 0) c.blinkOn -= dt;
+      if (c.mode === 'held') continue;
+      if (c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive') {
+        const sp = c.mode === 'walk' ? 15 : c.mode === 'gather' ? 42 : 56;
+        const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
+        if (d < 1) {
+          if (c.mode === 'arrive') { say(c, c.m, 7); burst(c.x, c.y - 30, 46); c.wait = 9; }
+          else if (c.mode === 'gather') { say(c, c.greet || '환영해!', 3.8); c.wait = Math.max(1, (c.gatherUntil - t) / 1000); }
+          else c.wait = rand(1.5, 6);
+          c.mode = 'idle'; c.wt = 0;
+        } else {
+          const s = Math.min(d, sp * dt);
+          c.x += dx / d * s; c.y += dy / d * s; c.wt += dt;
+        }
+      } else if (c.mode === 'idle') {
+        c.wait -= dt;
+        if (c.wait <= 0) pickTarget(c);
+      }
+    }
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]; p.vy += 60 * dt; p.vx *= 0.99; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+      if (p.life <= 0) parts.splice(i, 1);
+    }
+    if (follow) {
+      if (t > follow.until || !chars.has(follow.c.id)) follow = null;
+      else {
+        const k = Math.min(1, dt * 3);
+        camX += (follow.c.x - CW / Z / 2 - camX) * k; camY += (follow.c.y - 20 - CH / Z / 2 - camY) * k; clampCam();
+      }
+    }
+  }
+
+  /* ================= 그리기 ================= */
+  function labelFor(c, px) {
+    if (c.label && c.labelPx === px) return c.label;
+    const cvs = document.createElement('canvas'), g = cvs.getContext('2d');
+    g.font = `${px}px ${FONT}`;
+    const w = Math.ceil(g.measureText(c.n).width) + px, h = Math.ceil(px * 1.5);
+    cvs.width = w; cvs.height = h;
+    g.font = `${px}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.lineWidth = Math.max(2, px * 0.3); g.strokeStyle = '#231816';
+    g.strokeText(c.n, w / 2, h / 2);
+    g.fillStyle = c.id === myId ? '#ffe46b' : '#ffffff'; g.fillText(c.n, w / 2, h / 2);
+    c.label = cvs; c.labelPx = px; return cvs;
+  }
+  function wrap(g, text, maxW) {
+    const lines = []; let cur = '';
+    for (const ch of Array.from(text)) {
+      if (g.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch.trim() ? ch : ''; }
+      else cur += ch;
+    }
+    if (cur) lines.push(cur);
+    return lines.slice(0, 4);
+  }
+  function drawBubble(text, cx, bottom, fpx) {
+    ctx.font = `${fpx}px ${FONT}`;
+    const lines = wrap(ctx, text, fpx * 8.5);
+    const lw = Math.max(...lines.map(l => ctx.measureText(l).width));
+    const padX = Math.round(fpx * 0.75), padY = Math.round(fpx * 0.55), lh = Math.round(fpx * 1.35);
+    const b = Math.max(2, Math.round(fpx * 0.17));
+    const w = Math.round(lw + padX * 2), h = Math.round(lines.length * lh + padY * 2);
+    let x = Math.round(clamp(cx - w / 2, 4, CW - w - 4)), y = Math.round(bottom - h - b * 3);
+    const tailX = Math.round(clamp(cx, x + b * 4, x + w - b * 4));
+    ctx.fillStyle = '#231816';
+    ctx.fillRect(x + b, y, w - b * 2, h); ctx.fillRect(x, y + b, w, h - b * 2);
+    ctx.fillRect(tailX - b * 2, y + h - b, b * 4, b * 2); ctx.fillRect(tailX - b, y + h + b - b, b * 2, b * 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + b * 2, y + b, w - b * 4, h - b * 2); ctx.fillRect(x + b, y + b * 2, w - b * 2, h - b * 4);
+    ctx.fillRect(tailX - b, y + h - b * 2, b * 2, b * 2); ctx.fillRect(tailX - b + Math.round(b / 2), y + h - b, Math.max(1, b), b * 2);
+    ctx.fillStyle = '#231816'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + padY + lh * i + lh / 2 + 1));
+  }
+  function draw() {
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#8ccc58'; ctx.fillRect(0, 0, CW, CH);
+    const ox = Math.round(-camX * Z), oy = Math.round(-camY * Z);
+    ctx.drawImage(bg, 0, 0, Wd.W, Wd.H, ox, oy, Math.round(Wd.W * Z), Math.round(Wd.H * Z));
+
+    // 현수막 · 학교 이름
+    const bfs = Math.round(Wd.banner.h * Z * 0.68);
+    if (bfs / dpr >= 6) {
+      ctx.font = `${bfs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff7e0';
+      ctx.fillText(CFG.banner, ox + Wd.banner.x * Z, oy + Wd.banner.y * Z, Wd.banner.w * Z * 0.94);
+    }
+    const pfs = Math.round(Wd.plaque.h * Z * 0.72);
+    if (CFG.school && pfs / dpr >= 6) {
+      ctx.font = `${pfs}px ${FONT}`; ctx.fillStyle = '#ffffff';
+      ctx.fillText(CFG.school, ox + Wd.plaque.x * Z, oy + Wd.plaque.y * Z, Wd.plaque.w * Z * 0.95);
+    }
+
+    // 캐릭터
+    const list = [...chars.values()].sort((a, b) => a.y - b.y);
+    const spriteCss = 46 * SU * Z / dpr;
+    const lpx = Math.round(clamp(spriteCss * 0.23, 9, 15) * dpr);
+    const bpx = Math.round(clamp(spriteCss * 0.27, 11, 17) * dpr);
+    const t = now();
+    const bubbles = [];
+    let mine = null;
+    for (const c of list) {
+      const sp = c.sp;
+      const walking = c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive';
+      let f = walking ? (Math.floor(c.wt * 7) % 2 ? 1 : 2) : (c.blinkOn > 0 ? 3 : 0);
+      const lift = c.mode === 'held' ? 8 : (f === 1 || f === 2) ? 1 : 0;
+      const dx = Math.round((c.x - sp.w * SU / 2 - camX) * Z), dy = Math.round((c.y - (sp.foot + lift) * SU - camY) * Z);
+      const w = Math.round(sp.w * SU * Z), h = Math.round(sp.h * SU * Z);
+      if (dx > CW || dy > CH + lpx * 2 || dx + w < 0 || dy + h < -bpx * 4) continue;
+      if (c.mode === 'held') { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(dx + w * 0.2, Math.round((c.y - camY) * Z) - Z, w * 0.6, Z * 2); }
+      ctx.drawImage(sp.frames[f], dx, dy, w, h);
+      const lb = labelFor(c, lpx);
+      ctx.drawImage(lb, Math.round(dx + w / 2 - lb.width / 2), Math.round((c.y - camY) * Z + dpr));
+      if (c.bubble) { if (t > c.bubble.until) c.bubble = null; else bubbles.push([c, dx + w / 2, dy]); }
+      if (c.id === myId) mine = [dx + w / 2, dy];
+    }
+    // 내 캐릭터 표시 화살표
+    if (mine && !(chars.get(myId) || {}).bubble) {
+      const s = Math.max(2, Math.round(Z * 0.45)), bob = Math.round(Math.sin(t / 220) * 2 * s / 2);
+      const ax = Math.round(mine[0]), ay = Math.round(mine[1] - s * 6 + bob);
+      ctx.fillStyle = '#231816'; for (let i = 0; i < 5; i++) ctx.fillRect(ax - (5 - i) * s, ay + i * s, (5 - i) * 2 * s, s);
+      ctx.fillStyle = '#ffd54a'; for (let i = 0; i < 4; i++) ctx.fillRect(ax - (4 - i) * s + s * 0.5, ay + i * s + s * 0.3, (4 - i) * 2 * s - s, s * 0.8);
+    }
+    for (const [c, x, y] of bubbles) drawBubble(c.bubble.text, x, y, bpx);
+    for (const p of parts) {
+      ctx.fillStyle = p.c;
+      ctx.fillRect(Math.round((p.x - camX) * Z), Math.round((p.y - camY) * Z), Math.max(2, Math.round(Z * 1.5)), Math.max(2, Math.round(Z * 1.5)));
+    }
+  }
+
+  let last = now();
+  function loop() {
+    const t = now(), dt = Math.min(0.05, (t - last) / 1000); last = t;
+    update(dt); draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // 가끔 한마디씩
+  setInterval(() => {
+    if (document.hidden) return;
+    const vis = [...chars.values()].filter(c => !c.bubble && c.mode !== 'held' &&
+      (c.x - camX) * Z > 0 && (c.x - camX) * Z < CW && (c.y - camY) * Z > 60 * dpr && (c.y - camY) * Z < CH);
+    const busy = [...chars.values()].filter(c => c.bubble).length;
+    if (vis.length && busy < (SCREEN ? 4 : 2)) { const c = vis[(Math.random() * vis.length) | 0]; say(c, c.m, SCREEN ? 5.5 : 4.5); }
+  }, SCREEN ? 1800 : 3200);
+
+  /* ================= 입력(터치·드래그·확대) ================= */
+  const ptrs = new Map();
+  let gesture = null;
+  const devPt = e => [e.clientX * dpr, e.clientY * dpr];
+  function hit(px, py) {
+    const wx = camX + px / Z, wy = camY + py / Z;
+    const list = [...chars.values()].sort((a, b) => b.y - a.y);
+    for (const c of list) {
+      const sp = c.sp;
+      if (wx >= c.x - sp.w * SU / 2 + 2 && wx <= c.x + sp.w * SU / 2 - 2 && wy >= c.y - sp.foot * SU && wy <= c.y + 2) return c;
+    }
+    return null;
+  }
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, devPt(e));
+    follow = null;
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      gesture = { type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]), z0: Z };
+      return;
+    }
+    const [x, y] = devPt(e);
+    const c = hit(x, y);
+    if (c && c.id === myId) {
+      gesture = { type: 'drag', c, sx: x, sy: y, t: now(), moved: false };
+      c.mode = 'held';
+    } else gesture = { type: 'pan', sx: x, sy: y, cx: camX, cy: camY, t: now(), moved: false };
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, devPt(e));
+    if (!gesture) return;
+    const [x, y] = devPt(e);
+    if (gesture.type === 'pinch' && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      setZoom(gesture.z0 * d / gesture.d0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    } else if (gesture.type === 'pan') {
+      if (Math.hypot(x - gesture.sx, y - gesture.sy) > 8 * dpr) gesture.moved = true;
+      camX = gesture.cx - (x - gesture.sx) / Z; camY = gesture.cy - (y - gesture.sy) / Z; clampCam();
+    } else if (gesture.type === 'drag') {
+      if (Math.hypot(x - gesture.sx, y - gesture.sy) > 6 * dpr) gesture.moved = true;
+      const c = gesture.c;
+      c.x = clamp(camX + x / Z, 12, Wd.W - 12); c.y = clamp(camY + y / Z + c.sp.foot * SU * 0.45, 34, Wd.H - 6);
+      c.tx = c.x; c.ty = c.y;
+    }
+  });
+  function endPtr(e) {
+    ptrs.delete(e.pointerId);
+    if (!gesture) return;
+    if (gesture.type === 'pinch') { if (ptrs.size === 0) gesture = null; return; }
+    if (gesture.type === 'drag') {
+      const c = gesture.c; c.mode = 'idle'; c.wait = 6;
+      if (!gesture.moved) say(c, c.m, 5);
+    } else if (gesture.type === 'pan' && !gesture.moved && now() - gesture.t < 450) {
+      const [x, y] = devPt(e);
+      const c = hit(x, y);
+      if (c) { say(c, c.m, 5.5); if (c.mode === 'walk') { c.mode = 'idle'; c.wait = 3; } }
+    }
+    gesture = null;
+  }
+  cv.addEventListener('pointerup', endPtr);
+  cv.addEventListener('pointercancel', endPtr);
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    const [x, y] = devPt(e);
+    setZoom(SCREEN ? Z * (e.deltaY < 0 ? 1.15 : 0.87) : Z + (e.deltaY < 0 ? 1 : -1), x, y);
+  }, { passive: false });
+
+  /* ================= 화면 UI ================= */
+  let toastTimer = 0;
+  function toast(msg, ms) {
+    const el = $('#toast'); el.textContent = msg; el.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), ms || 2800);
+  }
+  function refreshUI() {
+    $('#count').innerHTML = '';
+    $('#count').append('👥 ', Object.assign(document.createElement('b'), { textContent: String(chars.size) }), '명');
+    const hasMine = myId && chars.has(myId);
+    $('#bottom').style.display = (!hasMine && !SCREEN) ? 'flex' : 'none';
+    $('#menuMakeLabel').textContent = hasMine ? '내 미니미 고치기' : '미니미 만들기';
+    $('#menuFind').style.display = hasMine ? '' : 'none';
+    const admin = store && store.isAdmin();
+    $('#menuScreen').style.display = (admin || WANT_ADMIN) ? '' : 'none';
+    $('#menuAdmin').style.display = (store && store.mode === 'firebase' && WANT_ADMIN && !admin) ? '' : 'none';
+  }
+  const menu = $('#menu'), scrim = $('#scrim');
+  const closeMenu = () => { menu.classList.remove('open'); scrim.classList.remove('open'); $('#fab').textContent = '☰'; };
+  $('#fab').addEventListener('click', () => {
+    const open = !menu.classList.contains('open');
+    menu.classList.toggle('open', open); scrim.classList.toggle('open', open); $('#fab').textContent = open ? '✕' : '☰';
+  });
+  scrim.addEventListener('click', closeMenu);
+  menu.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    closeMenu();
+    const act = b.dataset.act;
+    if (act === 'make') openMake();
+    else if (act === 'list') openList();
+    else if (act === 'findme') { const c = chars.get(myId); if (c) { centerOn(c.x, c.y - 20); say(c, c.m, 5); } }
+    else if (act === 'screen') { location.hash = 'screen'; location.reload(); }
+    else if (act === 'admin') {
+      try { const ok = await store.adminSignIn(); toast(ok ? '관리자로 로그인했어요. 목록에서 지울 수 있어요.' : '이 계정은 관리자 목록에 없어요.'); }
+      catch (err) { toast('로그인하지 못했어요: ' + (err && err.code || err)); }
+      refreshUI();
+    }
+  });
+  $('#makeBtn').addEventListener('click', () => openMake());
+  document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('.sheet').classList.remove('open')));
+  $('#demoBadge').addEventListener('click', () => toast('데모 모드예요. config.js에 Firebase를 넣으면 모두의 방명록이 실시간으로 모여요.', 4500));
+
+  /* ================= 미리보기 애니메이션 ================= */
+  let previews = [];
+  function paint(canvas, look, scale, frame, crop) {
+    const s = M.render(look, frame);
+    const h = crop ? crop : s.h;
+    if (canvas.width !== s.w * scale || canvas.height !== h * scale) { canvas.width = s.w * scale; canvas.height = h * scale; }
+    const g = canvas.getContext('2d'); g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(s.canvas, 0, 0, s.w, h, 0, 0, s.w * scale, h * scale);
+  }
+  let tick = 0;
+  setInterval(() => {
+    tick++;
+    for (const p of previews) {
+      if (!p.canvas.isConnected) continue;
+      const f = p.walk ? (tick % 2 ? 1 : 2) : (tick % 14 === 0 ? 3 : 0);
+      paint(p.canvas, p.look(), p.scale, f);
+    }
+  }, 170);
+  function livePreview(scale, lookFn, walk) {
+    const c = document.createElement('canvas');
+    paint(c, lookFn(), scale, 0);
+    previews.push({ canvas: c, look: lookFn, scale, walk });
+    return c;
+  }
+
+  /* ================= 만들기 흐름 ================= */
+  const mk = { step: 'start', photo: null, res: null, cands: [], sel: -1, look: null, age: 0, n: '', m: '', from: 'pick', photoColors: null };
+  const sheet = $('#makeSheet'), body = $('#mkBody'), foot = $('#mkFoot');
+  function el(tag, props, kids) {
+    const e = document.createElement(tag);
+    if (props) for (const [k, v] of Object.entries(props)) {
+      if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+    }
+    (kids || []).forEach(k => k && e.append(k));
+    return e;
+  }
+  function head(title, sub) { $('#mkTitle').textContent = title; $('#mkSub').textContent = sub || ''; }
+
+  function openMake() {
+    const mine = myId && chars.get(myId);
+    previews = [];
+    if (mine) {
+      mk.look = M.decode(mine.l); mk.n = mine.n; mk.m = mine.m; mk.from = 'edit-existing';
+      go('name');
+    } else go('start');
+    sheet.classList.add('open');
+  }
+  function go(step) {
+    mk.step = step; previews = previews.filter(p => p.canvas.isConnected && false);
+    body.innerHTML = ''; foot.innerHTML = ''; body.scrollTop = 0;
+    ({ start: stepStart, tap: stepTap, pick: stepPick, edit: stepEdit, name: stepName })[step]();
+  }
+
+  function stepStart() {
+    head('내 미니미 만들기', '추억의 미니홈피 감성 도트 캐릭터로 방명록을 남겨요');
+    body.append(el('div', { class: 'bigchoice' }, [
+      el('button', { class: 'btn', onclick: () => $('#file').click() }, [
+        el('span', { class: 'ico', text: '📷' }),
+        el('span', {}, [document.createTextNode('사진으로 만들기'), el('small', { text: '얼굴·머리·옷 색을 읽어서 4가지로 만들어 줘요' })])
+      ]),
+      el('button', { class: 'btn ghost', onclick: () => { mk.look = M.sanitize(Object.assign({}, M.DEFAULT_LOOK, { a: mk.age })); mk.photoColors = null; mk.from = 'edit'; go('edit'); } }, [
+        el('span', { class: 'ico', text: '✏️' }),
+        el('span', {}, [document.createTextNode('사진 없이 꾸미기'), el('small', { text: '머리·옷·소품을 직접 골라요' })])
+      ])
+    ]));
+    const note = el('div', { class: 'note' });
+    note.append(el('b', { text: '사진은 서버로 올라가지 않아요.' }), document.createTextNode(' 이 휴대폰 안에서 색만 읽고 바로 버려요. 방명록에는 도트 캐릭터 · 이름 · 한마디만 남아요.'));
+    body.append(note);
+  }
+
+  $('#file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => {
+      const sc = Math.min(1, 520 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * sc)); c.height = Math.max(1, Math.round(img.naturalHeight * sc));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      mk.photo = c; go('tap');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('사진을 열 수 없어요. 다른 사진으로 해 볼까요?'); };
+    img.src = url;
+  });
+
+  function stepTap() {
+    head('얼굴을 콕!', '');
+    const wrapEl = el('div', { id: 'tapWrap' });
+    const view = document.createElement('canvas');
+    view.id = 'tapCanvas'; view.width = mk.photo.width; view.height = mk.photo.height;
+    view.getContext('2d').drawImage(mk.photo, 0, 0);
+    const ring = el('div', { id: 'tapRing' });
+    wrapEl.append(view, ring);
+    const hint = el('div', { class: 'tapHint' });
+    hint.append(el('b', { text: '내 얼굴(코 근처)' }), document.createTextNode('을 톡 눌러 주세요'));
+    body.append(wrapEl, hint, el('div', { class: 'note', text: '여러 명이 함께 찍힌 사진이면 내 얼굴을 누르면 돼요. 얼굴이 크게 나온 전신 사진일수록 옷 색까지 잘 읽어요.' }));
+    let done = false;
+    view.addEventListener('pointerdown', ev => {
+      if (done) return; done = true;
+      const r = view.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width * view.width, y = (ev.clientY - r.top) / r.height * view.height;
+      ring.style.left = (view.offsetLeft + ev.clientX - r.left) + 'px'; ring.style.top = (view.offsetTop + ev.clientY - r.top) + 'px'; ring.style.display = 'block';
+      setTimeout(() => {
+        try {
+          mk.res = PhotoAnalyze.analyze(mk.photo, Math.round(x), Math.round(y));
+          mk.photoColors = { hc: mk.res.look.hc, sk: mk.res.look.sk, tc: mk.res.look.tc, t2: mk.res.look.t2, bc: mk.res.look.bc };
+          mk.cands = PhotoAnalyze.candidates(mk.res);
+        } catch (err) {
+          console.error(err);
+          mk.cands = ['short', 'side', 'long', 'bob'].map(hs => Object.assign({}, M.DEFAULT_LOOK, { hs }));
+        }
+        mk.sel = -1; mk.photo = null; // 원본 사진은 여기서 버림
+        go('pick');
+      }, 380);
+    });
+    foot.append(el('div', { class: 'row' }, [el('button', { class: 'btn ghost', text: '다른 사진', onclick: () => $('#file').click() })]));
+  }
+
+  function stepPick() {
+    head('✨ 나를 닮은 픽셀 캐릭터', '마음에 드는 캐릭터를 골라 주세요');
+    const grid = el('div', { id: 'cands' });
+    const okBtn = el('button', { class: 'btn', text: '이걸로 할래요', onclick: () => { mk.look = M.sanitize(Object.assign({}, mk.cands[mk.sel], { a: mk.age })); mk.from = 'pick'; go('name'); } });
+    okBtn.disabled = mk.sel < 0;
+    mk.cands.forEach((l, i) => {
+      const card = el('div', { class: 'cand' + (mk.sel === i ? ' sel' : '') });
+      const load = el('div', { class: 'loading' }, [document.createTextNode('픽셀 옷 입는 중…'), el('div', { class: 'bar' }, [el('i')])]);
+      card.append(load);
+      grid.append(card);
+      const reveal = () => {
+        card.innerHTML = '';
+        card.append(livePreview(2, () => Object.assign({}, mk.cands[i], { a: mk.age }), false));
+        card.onclick = () => { mk.sel = i; grid.querySelectorAll('.cand').forEach((c, j) => c.classList.toggle('sel', j === i)); okBtn.disabled = false; };
+      };
+      if (mk.revealed) reveal();
+      else {
+        requestAnimationFrame(() => requestAnimationFrame(() => { load.querySelector('i').style.width = '100%'; }));
+        setTimeout(reveal, 1300 + i * 280);
+      }
+    });
+    mk.revealed = true;
+    setTimeout(() => { mk.revealed = true; }, 0);
+    const seg = el('div', { class: 'seg' });
+    [['어린이 체형', 0], ['어른 체형', 1]].forEach(([t, v]) => {
+      seg.append(el('button', { class: mk.age === v ? 'on' : '', text: t, onclick: () => { mk.age = v; seg.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === v)); } }));
+    });
+    const more = el('div', { style: 'text-align:center;margin-top:8px' }, [el('button', {
+      class: 'linkbtn', text: '✂️ 고른 캐릭터를 직접 더 꾸미기', onclick: () => {
+        if (mk.sel < 0) { toast('먼저 하나를 골라 주세요!'); return; }
+        mk.look = M.sanitize(Object.assign({}, mk.cands[mk.sel], { a: mk.age })); mk.from = 'pick'; go('edit');
+      }
+    })]);
+    body.append(grid, seg, more);
+    foot.append(el('div', { class: 'row' }, [
+      el('button', { class: 'btn ghost', text: '다시 만들기', onclick: () => { mk.revealed = false; go('start'); } }), okBtn
+    ]));
+  }
+  // 새 사진이면 다시 로딩 연출
+  const _go = go;
+  go = function (step) { if (step === 'tap') mk.revealed = false; _go(step); };
+
+  function swatches(list, cur, onPick, photoHex) {
+    const box = el('div', { class: 'sw' });
+    const all = photoHex && !list.includes(photoHex) ? [photoHex].concat(list) : list;
+    all.forEach(hex => {
+      const b = el('button', { class: (hex === cur ? 'on' : '') + (hex === photoHex ? ' photo' : ''), title: hex, onclick: () => onPick(hex) });
+      b.style.background = hex;
+      box.append(b);
+    });
+    return box;
+  }
+  function chips(list, cur, onPick, thumbFn) {
+    const box = el('div', { class: 'chips' });
+    list.forEach(([id, label]) => {
+      const b = el('button', { class: String(cur) === String(id) ? 'on' : '', onclick: () => onPick(id) });
+      if (thumbFn) {
+        const c = document.createElement('canvas');
+        paint(c, thumbFn(id), 1, 0, 36);
+        b.append(c);
+      }
+      b.append(document.createTextNode(label));
+      box.append(b);
+    });
+    return box;
+  }
+  let editTab = 'hair';
+  function stepEdit() {
+    head('✂️ 미니미 꾸미기', '닮은 부분을 골라 보세요');
+    const pv = el('div', { id: 'preview' });
+    pv.append(livePreview(2, () => mk.look, true));
+    const tabs = el('div', { class: 'tabs' });
+    const opts = el('div', { class: 'opt' });
+    const TABS = [['hair', '머리'], ['face', '얼굴'], ['wear', '옷'], ['acc', '소품']];
+    TABS.forEach(([id, t]) => tabs.append(el('button', { class: editTab === id ? 'on' : '', text: t, onclick: () => { editTab = id; tabs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', TABS[j][0] === id)); build(); } })));
+    const set = (k, v) => { mk.look = M.sanitize(Object.assign({}, mk.look, { [k]: v })); if (k === 'a') mk.age = Number(v); build(); };
+    const pc = mk.photoColors || {};
+    function build() {
+      const L = mk.look; opts.innerHTML = '';
+      const h4 = t => el('h4', { text: t });
+      if (editTab === 'hair') {
+        opts.append(h4('머리 모양'), chips(M.HAIR_STYLES, L.hs, v => set('hs', v), id => Object.assign({}, L, { hs: id, ht: '0' })));
+        opts.append(h4('머리 색'), swatches(M.HAIR, L.hc, v => set('hc', v), pc.hc));
+      } else if (editTab === 'face') {
+        opts.append(h4('피부 색'), swatches(M.SKIN, L.sk, v => set('sk', v), pc.sk));
+        opts.append(h4('안경'), chips(M.GLASSES, L.gl, v => set('gl', Number(v))));
+        opts.append(h4('표정'), chips(M.EXPR, L.ex, v => set('ex', Number(v))));
+        opts.append(h4('체형'), chips([['0', '어린이'], ['1', '어른']], L.a, v => set('a', Number(v))));
+      } else if (editTab === 'wear') {
+        opts.append(h4('윗옷'), chips(M.TOP_STYLES, L.ts, v => set('ts', v)));
+        opts.append(h4('윗옷 색'), swatches(M.CLOTH, L.tc, v => set('tc', v), pc.tc));
+        if (['jacket', 'shirt', 'coat', 'dress'].includes(L.ts)) {
+          const nm = { jacket: '안에 입은 옷 색', shirt: '넥타이 색', coat: '단추·깃 색', dress: '허리띠 색' }[L.ts];
+          opts.append(h4(nm), swatches(M.CLOTH, L.t2, v => set('t2', v), pc.t2));
+        }
+        if (L.ts !== 'dress') {
+          opts.append(h4('아래옷'), chips(M.BOTTOM_STYLES, L.bs, v => set('bs', v)));
+          opts.append(h4('아래옷 색'), swatches(M.CLOTH, L.bc, v => set('bc', v), pc.bc));
+        }
+        opts.append(h4('신발 색'), swatches(M.SHOE, L.sc, v => set('sc', v)));
+      } else {
+        opts.append(h4('모자 · 머리핀'), chips(M.HATS, L.ht, v => set('ht', v)));
+        if (L.ht === 'cap' || L.ht === 'beanie' || L.ht === 'ribbon') opts.append(h4('색'), swatches(M.CLOTH, L.hk, v => set('hk', v)));
+        opts.append(h4('손에 든 것'), chips(M.ITEMS, L.it, v => set('it', v)));
+      }
+    }
+    build();
+    body.append(pv, tabs, opts);
+    foot.append(el('div', { class: 'row' }, [
+      el('button', { class: 'btn ghost', text: '뒤로', onclick: () => go(mk.from === 'pick' ? 'pick' : mk.from === 'edit-existing' ? 'name' : 'start') }),
+      el('button', { class: 'btn', text: '다 됐어요', onclick: () => go('name') })
+    ]));
+  }
+
+  const BAD = ['씨발', '시발', 'ㅅㅂ', 'ㅆㅂ', '씨빨', '병신', 'ㅂㅅ', '개새', '새끼', '존나', 'ㅈㄴ', '지랄', 'ㅈㄹ', '닥쳐', '꺼져', '미친놈', '미친년', '좆', '엿먹', 'fuck', 'shit', 'bitch'];
+  const isBad = s => { const t = String(s).toLowerCase().replace(/[^0-9a-z가-힣ㄱ-ㅎㅏ-ㅣ]/g, ''); return BAD.some(w => t.includes(w)); };
+
+  function stepName() {
+    const editing = mk.from === 'edit-existing';
+    head(editing ? '내 미니미 고치기' : '📝 이름과 한마디', '캐릭터 이름과 말풍선에 들어갈 축하 한마디를 적어 주세요');
+    const pv = el('div', { id: 'preview' }); pv.append(livePreview(2, () => mk.look, false));
+    const nIn = el('input', { maxlength: String(CFG.maxName * 2), placeholder: '예) 김민준', autocomplete: 'off', enterkeyhint: 'next' });
+    const mIn = el('input', { maxlength: String(CFG.maxMessage * 2), placeholder: '예) 졸업 축하해! 꽃길만 걷자', autocomplete: 'off', enterkeyhint: 'done' });
+    nIn.value = mk.n; mIn.value = mk.m;
+    const nCnt = el('span'), mCnt = el('span');
+    const err = el('div', { class: 'err' });
+    const upd = () => {
+      mk.n = nIn.value; mk.m = mIn.value;
+      nCnt.textContent = `${len(nIn.value.trim())}/${CFG.maxName}`; mCnt.textContent = `${len(mIn.value.trim())}/${CFG.maxMessage}`;
+      nCnt.style.color = len(nIn.value.trim()) > CFG.maxName ? 'var(--red)' : ''; mCnt.style.color = len(mIn.value.trim()) > CFG.maxMessage ? 'var(--red)' : '';
+    };
+    nIn.addEventListener('input', upd); mIn.addEventListener('input', upd); upd();
+    nIn.addEventListener('keydown', e => { if (e.key === 'Enter') mIn.focus(); });
+    body.append(pv,
+      el('div', { class: 'field' }, [el('label', {}, [document.createTextNode('캐릭터 이름'), nCnt]), nIn]),
+      el('div', { class: 'field' }, [el('label', {}, [document.createTextNode('축하 한마디 (말풍선)'), mCnt]), mIn]),
+      err,
+      el('div', { style: 'text-align:center' }, [
+        el('button', { class: 'linkbtn', text: '✂️ 더 꾸미기', onclick: () => { if (editing) mk.from = 'edit-existing'; go('edit'); } }),
+        editing ? el('button', { class: 'linkbtn', text: '📷 사진으로 새로 만들기', onclick: () => { mk.from = 'pick'; go('start'); } }) : null
+      ]));
+    const submit = el('button', { class: 'btn pink', text: editing ? '저장하기' : '입장하기 🎉' });
+    submit.addEventListener('click', async () => {
+      const n = nIn.value.trim(), m = mIn.value.trim().replace(/\s+/g, ' ');
+      if (!n) { err.textContent = '이름을 적어 주세요.'; return; }
+      if (len(n) > CFG.maxName) { err.textContent = `이름은 ${CFG.maxName}글자까지 쓸 수 있어요.`; return; }
+      if (!m) { err.textContent = '축하 한마디를 적어 주세요.'; return; }
+      if (len(m) > CFG.maxMessage) { err.textContent = `한마디는 ${CFG.maxMessage}글자까지 쓸 수 있어요.`; return; }
+      if (isBad(n) || isBad(m)) { err.textContent = '고운 말로 다시 써 볼까요? 🙂'; return; }
+      err.textContent = ''; submit.disabled = true; submit.textContent = '저장 중…';
+      try {
+        if (!chars.has(myId)) pendingWelcome = true;
+        await store.save({ n, m, l: M.encode(mk.look) });
+        sheet.classList.remove('open');
+        if (editing) { const c = chars.get(myId); if (c) { centerOn(c.x, c.y - 20); say(c, m, 5); } toast('저장했어요!'); }
+      } catch (e2) {
+        console.error(e2);
+        pendingWelcome = false;
+        submit.disabled = false; submit.textContent = editing ? '저장하기' : '입장하기 🎉';
+        err.textContent = (e2 && e2.code === 'permission-denied') ? '저장이 거절됐어요. (보안 규칙을 확인해 주세요)' : '저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.';
+      }
+    });
+    foot.append(el('div', { class: 'row' }, [
+      el('button', { class: 'btn ghost', text: editing ? '닫기' : '뒤로', onclick: () => editing ? sheet.classList.remove('open') : go(mk.from === 'pick' ? 'pick' : 'edit') }),
+      submit
+    ]));
+  }
+
+  /* ================= 방명록 목록 ================= */
+  function openList() { $('#search').value = ''; renderList(); $('#listSheet').classList.add('open'); }
+  $('#search').addEventListener('input', renderList);
+  function renderList() {
+    const q = $('#search').value.trim();
+    const box = $('#listItems'); box.innerHTML = '';
+    const admin = store && store.isAdmin();
+    const list = [...chars.values()].filter(c => !q || c.n.includes(q)).reverse();
+    $('#listSub').textContent = `지금까지 ${chars.size}명이 남겼어요`;
+    if (!list.length) box.append(el('div', { class: 'note', text: q ? '찾는 이름이 없어요.' : '아직 아무도 없어요. 첫 번째 주인공이 되어 주세요!' }));
+    for (const c of list.slice(0, 500)) {
+      const cnv = document.createElement('canvas');
+      const sp = c.sp; cnv.width = sp.w; cnv.height = sp.h;
+      cnv.getContext('2d').drawImage(sp.frames[0], 0, 0);
+      const item = el('div', { class: 'item' }, [cnv, el('div', { class: 't' }, [el('div', { class: 'n', text: c.n + (c.id === myId ? ' (나)' : '') }), el('div', { class: 'm', text: '“' + c.m + '”' })])]);
+      item.addEventListener('click', () => { $('#listSheet').classList.remove('open'); centerOn(c.x, c.y - 20); say(c, c.m, 6); });
+      if (admin) {
+        item.append(el('button', {
+          class: 'del', text: '지우기', onclick: async ev => {
+            ev.stopPropagation();
+            const btn = ev.currentTarget;
+            if (btn.dataset.armed !== '1') {   // 두 번 눌러야 지워짐 (실수 방지)
+              btn.dataset.armed = '1'; btn.textContent = '한 번 더!';
+              setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = '지우기'; } }, 3000);
+              return;
+            }
+            try { await store.remove(c.id); toast(`'${c.n}' 님의 방명록을 지웠어요.`); } catch (e) { toast('지우지 못했어요: ' + (e && e.code || e)); }
+          }
+        }));
+      }
+      box.append(item);
+    }
+  }
+
+  /* ================= QR (큰 화면 모드) ================= */
+  function drawQR() {
+    if (!SCREEN || typeof qrcode === 'undefined') return;
+    const url = location.origin + location.pathname;
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    const n = q.getModuleCount(), cell = Math.max(4, Math.floor(Math.min(innerWidth, innerHeight) * 0.22 / (n + 4)));
+    const c = $('#qr'); c.width = c.height = (n + 4) * cell;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#231816';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 2) * cell, (y + 2) * cell, cell, cell);
+  }
+
+  /* ================= 시작 ================= */
+  async function start() {
+    const fontReady = (document.fonts ? Promise.race([document.fonts.load(`12px Galmuri11`), new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).catch(() => { });
+    try {
+      store = await GuestStore.create(CFG, onEntries, err => { console.error(err); toast('방명록을 불러오지 못했어요. Firebase 설정·보안 규칙을 확인해 주세요.', 5000); });
+    } catch (e) {
+      console.error(e);
+      toast('서버에 연결하지 못해 데모 모드로 열었어요.', 4500);
+      store = await GuestStore.create({}, onEntries);
+    }
+    myId = store.myId();
+    if (store.mode === 'demo') $('#demoBadge').style.display = '';
+    await fontReady;
+    for (const c of chars.values()) c.label = null;
+    refreshUI();
+    drawQR();
+    const ld = $('#loading'); ld.style.opacity = '0'; setTimeout(() => ld.remove(), 450);
+    if (SCREEN && store.mode === 'demo') setInterval(() => store.simulateArrival(), 14000);
+    if (WANT_ADMIN && store.mode === 'firebase' && !store.isAdmin()) toast('관리자는 ☰ 메뉴 → 관리자 로그인', 4000);
+  }
+  start();
+})();

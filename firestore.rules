@@ -1,0 +1,53 @@
+rules_version = '2';
+// 픽셀 졸업 방명록 — Firestore 보안 규칙
+// ① 아래 '여기에-선생님-구글메일@gmail.com' 을 관리자 구글 메일로 바꾸고
+// ② Firebase 콘솔 → Firestore Database → 규칙 탭에 붙여 넣은 뒤 '게시'
+// ⚠ 이 Firebase 프로젝트를 다른 앱도 쓰고 있다면 통째로 덮어쓰지 말고,
+//    아래 '방명록 시작 ~ 방명록 끝' 부분만 기존 규칙의 documents 블록 안에 추가하세요.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===== 방명록 시작 =====
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['여기에-선생님-구글메일@gmail.com'];
+    }
+
+    // 한 사람의 방명록 한 줄: n(이름) m(한마디) l(캐릭터 모양) t(시간)
+    function validEntry(e) {
+      return e is map
+        && e.keys().hasOnly(['n', 'm', 'l', 't'])
+        && e.n is string && e.n.size() >= 1 && e.n.size() <= 16
+        && e.m is string && e.m.size() >= 1 && e.m.size() <= 60
+        && e.l is string && e.l.size() <= 140 && e.l.matches('m1[|].*')
+        && e.t == request.time;
+    }
+
+    // guestbook/b0 ~ b7 문서에 { [내 uid]: 내 방명록 } 형태로 저장
+    match /guestbook/{bucket} {
+      allow read: if bucket.matches('b[0-7]');
+
+      // 첫 글: 내 uid 칸 하나만 만들 수 있음
+      allow create: if request.auth != null
+        && bucket.matches('b[0-7]')
+        && request.resource.data.keys().hasOnly([request.auth.uid])
+        && validEntry(request.resource.data[request.auth.uid]);
+
+      // 고치기: 내 칸만 바꾸거나 지울 수 있음 / 관리자는 아무 칸이나 지울 수 있음
+      allow update: if request.auth != null
+        && bucket.matches('b[0-7]')
+        && (
+          isAdmin()
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([request.auth.uid])
+            && (!(request.auth.uid in request.resource.data)
+                || validEntry(request.resource.data[request.auth.uid]))
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+    // ===== 방명록 끝 =====
+  }
+}

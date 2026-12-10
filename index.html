@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1b22">
+<title>픽셀 졸업 방명록</title>
+<meta name="claude:search" content="졸업식용 도트 방명록. 사진에서 색을 읽어 싸이월드 미니미풍 픽셀 캐릭터 후보 4개를 만들고, 이름과 축하 한마디를 남기면 학교 앞 꽃길 맵에서 모두의 캐릭터가 돌아다닙니다. 말풍선, 환영 연출, 방명록 목록, 행사장 큰 화면 모드가 있습니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
+<style>
+  :root {
+    --ink: #231816; --panel: #1b1b22; --panel2: #26262f; --line: #3a3a46; --txt: #f3f1ea; --dim: #a9a7b3;
+    --pink: #ff8fb1; --yellow: #ffd54a; --green: #7ed957; --red: #ff6b6b;
+    --pix: 'Galmuri11', 'Galmuri9', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8ccc58; color: var(--txt); font-family: var(--pix); }
+  body { overscroll-behavior: none; touch-action: none; }
+  button, input { font-family: var(--pix); }
+  #stage { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; image-rendering: pixelated; touch-action: none; cursor: grab; }
+
+  /* 상단 바 */
+  #topbar { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 10px; right: 10px; display: flex; gap: 8px; align-items: center; pointer-events: none; z-index: 5; }
+  .chip { pointer-events: auto; background: rgba(27,27,34,.88); border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink); border-radius: 12px; padding: 7px 11px; font-size: 13px; white-space: nowrap; }
+  #title { flex: 1; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #count b { color: var(--yellow); font-weight: normal; }
+  #demoBadge { background: var(--yellow); color: var(--ink); display: none; }
+
+  /* 버튼 */
+  .btn { appearance: none; border: 2px solid var(--ink); border-radius: 14px; padding: 13px 16px; font-size: 16px; color: var(--ink); background: var(--yellow);
+         box-shadow: 0 4px 0 var(--ink); cursor: pointer; transition: transform .06s; }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  .btn.ghost { background: #3a3a46; color: var(--txt); }
+  .btn.pink { background: var(--pink); }
+  .btn:disabled { opacity: .45; pointer-events: none; }
+  .row { display: flex; gap: 10px; }
+  .row > .btn { flex: 1; }
+
+  /* 아래 버튼들 */
+  #bottom { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 16px); display: flex; justify-content: center; pointer-events: none; z-index: 5; }
+  #makeBtn { pointer-events: auto; font-size: 17px; padding: 14px 22px; }
+  #fab { position: fixed; right: 14px; bottom: calc(var(--safe-b) + 16px); width: 58px; height: 58px; border-radius: 50%; font-size: 26px; padding: 0; z-index: 6; background: #f3f1ea; }
+  #menu { position: fixed; right: 14px; bottom: calc(var(--safe-b) + 88px); display: none; flex-direction: column; gap: 10px; align-items: flex-end; z-index: 6; }
+  #menu.open { display: flex; }
+  #menu .btn { background: rgba(27,27,34,.95); color: var(--txt); font-size: 16px; padding: 14px 20px; border-radius: 999px; min-width: 210px; text-align: left; }
+  #scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; z-index: 5; }
+  #scrim.open { display: block; }
+
+  /* 시트(모달) */
+  .sheet { position: fixed; inset: 0; z-index: 10; display: none; background: rgba(10,10,14,.55); }
+  .sheet.open { display: block; }
+  .card { position: absolute; left: 50%; transform: translateX(-50%); bottom: 0; width: min(520px, 100%); max-height: 94dvh; background: var(--panel);
+          border: 2px solid var(--ink); border-bottom: 0; border-radius: 22px 22px 0 0; display: flex; flex-direction: column; overflow: hidden; }
+  .card header { padding: 18px 20px 6px; text-align: center; position: relative; }
+  .card header h2 { margin: 0; font-size: 19px; font-weight: normal; }
+  .card header p { margin: 6px 0 0; color: var(--dim); font-size: 13px; }
+  .card .x { position: absolute; right: 12px; top: 12px; width: 38px; height: 38px; border-radius: 50%; border: 0; background: #33333d; color: var(--txt); font-size: 18px; cursor: pointer; }
+  .card .body { padding: 12px 18px; overflow-y: auto; touch-action: pan-y; flex: 1; }
+  .card footer { padding: 12px 18px calc(var(--safe-b) + 16px); border-top: 1px solid #2c2c36; }
+  .note { font-size: 12.5px; color: var(--dim); line-height: 1.6; background: #23232b; border-radius: 12px; padding: 10px 12px; margin-top: 12px; }
+  .note b { color: var(--green); font-weight: normal; }
+
+  .bigchoice { display: grid; gap: 12px; margin-top: 6px; }
+  .bigchoice .btn { font-size: 18px; padding: 20px; text-align: left; display: flex; gap: 14px; align-items: center; }
+  .bigchoice .btn small { display: block; font-size: 12.5px; opacity: .75; margin-top: 4px; }
+  .bigchoice .ico { font-size: 30px; }
+
+  #tapWrap { position: relative; margin: 4px auto 0; width: 100%; display: flex; justify-content: center; }
+  #tapCanvas { max-width: 100%; max-height: 58dvh; border-radius: 12px; touch-action: none; cursor: crosshair; display: block; }
+  #tapRing { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border: 3px solid var(--yellow); border-radius: 50%; display: none; pointer-events: none; box-shadow: 0 0 0 3px rgba(0,0,0,.4); }
+  .tapHint { text-align: center; font-size: 15px; margin: 10px 0 2px; }
+  .tapHint b { color: var(--yellow); font-weight: normal; }
+
+  #cands { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cand { background: #2a2a33; border: 3px solid #2a2a33; border-radius: 16px; aspect-ratio: 1 / 1.05; display: flex; align-items: center; justify-content: center; position: relative; cursor: pointer; overflow: hidden; }
+  .cand.sel { border-color: var(--yellow); background: #33322a; }
+  .cand.sel::after { content: '✔'; position: absolute; top: 6px; right: 9px; color: var(--yellow); font-size: 18px; }
+  .cand canvas { image-rendering: pixelated; }
+  .cand .loading { width: 70%; text-align: center; font-size: 13px; color: #d9d7e0; }
+  .bar { height: 6px; background: #45454f; border-radius: 6px; margin-top: 10px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #f3f1ea; border-radius: 6px; transition: width 1.4s ease-out; }
+  .seg { display: flex; background: #2a2a33; border-radius: 12px; padding: 4px; gap: 4px; margin: 14px 0 0; }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--dim); padding: 9px; border-radius: 9px; font-size: 14px; cursor: pointer; }
+  .seg button.on { background: #f3f1ea; color: var(--ink); }
+
+  #preview { display: flex; justify-content: center; align-items: flex-end; height: 160px; background: #fff; border: 3px solid var(--ink); border-radius: 16px; margin: 0 auto 10px; width: 168px; }
+  #preview canvas { image-rendering: pixelated; margin-bottom: 8px; }
+  .tabs { display: flex; gap: 6px; margin: 8px 0 10px; }
+  .tabs button { flex: 1; border: 2px solid #3a3a46; background: #23232b; color: var(--dim); border-radius: 10px; padding: 9px 4px; font-size: 14px; cursor: pointer; }
+  .tabs button.on { border-color: var(--yellow); color: var(--txt); }
+  .opt h4 { margin: 12px 0 7px; font-size: 13px; color: var(--dim); font-weight: normal; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chips button { border: 2px solid #3a3a46; background: #2a2a33; color: var(--txt); border-radius: 10px; padding: 7px 10px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+  .chips button.on { border-color: var(--yellow); background: #3a3826; }
+  .chips canvas { image-rendering: pixelated; }
+  .sw { display: flex; flex-wrap: wrap; gap: 7px; }
+  .sw button { width: 30px; height: 30px; border-radius: 8px; border: 2px solid #111; cursor: pointer; padding: 0; position: relative; }
+  .sw button.on { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .sw button.photo::after { content: '📷'; position: absolute; font-size: 10px; right: -6px; top: -8px; }
+
+  .field { margin-top: 12px; }
+  .field label { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  .field input { width: 100%; font-size: 17px; padding: 13px 14px; border-radius: 12px; border: 2px solid #3a3a46; background: #23232b; color: var(--txt); outline: none; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', var(--pix); }
+  .field input:focus { border-color: var(--yellow); }
+  .err { color: var(--red); font-size: 13px; min-height: 18px; margin-top: 8px; text-align: center; }
+  .linkbtn { background: none; border: 0; color: var(--yellow); font-size: 14px; text-decoration: underline; cursor: pointer; padding: 6px; }
+
+  #listBody .item { display: flex; gap: 12px; align-items: center; background: #23232b; border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; cursor: pointer; }
+  #listBody .item canvas { image-rendering: pixelated; flex: none; background: #fff; border-radius: 10px; border: 2px solid var(--ink); }
+  #listBody .item .t { flex: 1; min-width: 0; }
+  #listBody .item .n { font-size: 15px; }
+  #listBody .item .m { color: #d6d4dd; font-size: 13.5px; margin-top: 4px; word-break: break-all; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', var(--pix); }
+  #listBody .item .del { flex: none; border: 0; background: #4a2a2e; color: #ffb3b3; border-radius: 10px; padding: 8px 10px; cursor: pointer; font-size: 13px; }
+  #search { width: 100%; font-size: 15px; padding: 11px 13px; border-radius: 12px; border: 2px solid #3a3a46; background: #23232b; color: var(--txt); margin-bottom: 12px; outline: none; }
+
+  #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 62px); transform: translate(-50%, -20px); opacity: 0; transition: .3s; z-index: 20;
+           background: #fff; color: var(--ink); border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink); border-radius: 12px; padding: 10px 16px; font-size: 14px; pointer-events: none; max-width: 90vw; text-align: center; }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* 큰 화면(행사장 스크린) 모드 */
+  body.screen #bottom, body.screen #fab, body.screen #menu { display: none !important; }
+  #qrPanel { display: none; position: fixed; right: 18px; bottom: 18px; z-index: 6; background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 18px; padding: 14px; text-align: center; box-shadow: 0 5px 0 var(--ink); }
+  body.screen #qrPanel { display: block; }
+  #qrPanel canvas { display: block; margin: 0 auto 8px; image-rendering: pixelated; }
+  #qrPanel div { font-size: 15px; line-height: 1.5; }
+  body.screen #topbar .chip { font-size: 20px; padding: 10px 16px; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 30; background: #8ccc58; color: var(--ink); font-size: 16px; transition: opacity .4s; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="loading">꽃길 까는 중…</div>
+
+<div id="topbar">
+  <div class="chip" id="title">🎓 픽셀 졸업 방명록</div>
+  <div class="chip" id="demoBadge">데모</div>
+  <div class="chip" id="count">👥 <b>0</b>명</div>
+</div>
+
+<div id="bottom"><button class="btn pink" id="makeBtn">🎨 내 미니미 만들기</button></div>
+<div id="scrim"></div>
+<div id="menu">
+  <button class="btn" data-act="make">🎨 <span id="menuMakeLabel">미니미 만들기</span></button>
+  <button class="btn" data-act="list">📖 방명록 목록</button>
+  <button class="btn" data-act="findme" id="menuFind" style="display:none">🔍 내 미니미 찾기</button>
+  <button class="btn" data-act="screen" id="menuScreen" style="display:none">📺 큰 화면 모드</button>
+  <button class="btn" data-act="admin" id="menuAdmin" style="display:none">🔑 관리자 로그인</button>
+</div>
+<button class="btn" id="fab" aria-label="메뉴">☰</button>
+
+<div id="qrPanel"><canvas id="qr"></canvas><div>QR을 찍고<br>내 미니미를 만들어 보세요!</div></div>
+<div id="toast"></div>
+
+<!-- 만들기 -->
+<div class="sheet" id="makeSheet">
+  <div class="card">
+    <header><h2 id="mkTitle">내 미니미 만들기</h2><p id="mkSub"></p><button class="x" data-close>✕</button></header>
+    <div class="body" id="mkBody"></div>
+    <footer id="mkFoot"></footer>
+  </div>
+</div>
+
+<!-- 목록 -->
+<div class="sheet" id="listSheet">
+  <div class="card" style="height:88dvh">
+    <header><h2>📖 방명록 목록</h2><p id="listSub"></p><button class="x" data-close>✕</button></header>
+    <div class="body" id="listBody"><input id="search" placeholder="이름으로 찾기" autocomplete="off"><div id="listItems"></div></div>
+  </div>
+</div>
+
+<input type="file" id="file" accept="image/*" hidden>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
+<script src="config.js"></script>
+<script src="minimi.js"></script>
+<script src="analyze.js"></script>
+<script src="world.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
