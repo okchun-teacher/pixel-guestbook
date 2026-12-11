@@ -1,0 +1,53 @@
+"""흰 배경 미니미를 깨끗하게 오려 내기
+1) 테두리에 닿은 흰 영역 + 막힌 틈의 평평한 흰 영역 = 배경
+2) 배경과 맞닿은 1~2px 가장자리는 '흰색이 섞인 정도'를 계산해 반투명으로 (흰 테두리 제거)
+3) 반투명 가장자리의 색은 바로 안쪽 윤곽선 색으로 바꿈"""
+import numpy as np
+from PIL import Image
+from scipy import ndimage as ndi
+
+def matte(crop, keep=None):
+    c = crop.astype(float)
+    mn, mx = c.min(2), c.max(2)
+    near_white = (mn >= 238) & (mx - mn <= 16)
+    lab, n = ndi.label(near_white)
+    border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    bg = np.isin(lab, list(border))
+    # 막힌 틈 (팔과 몸 사이 등): 꽤 넓고 아주 평평한 흰 영역
+    # 배경 흰색(253~255, 색 차이 거의 없음)이면서, 둘레가 진한 윤곽선으로 둘러싸인 영역만 배경으로 봄
+    # (흰 옷 안쪽의 밝은 부분은 둘레가 밝은 그림자색이라 걸러짐)
+    flat_white = (mn >= 252) & (mx - mn <= 3)
+    lab2, n2 = ndi.label(flat_white & ~bg)
+    lum = 0.299 * c[..., 0] + 0.587 * c[..., 1] + 0.114 * c[..., 2]
+    for j in range(1, n2 + 1):
+        reg = lab2 == j
+        if reg.sum() < 30: continue
+        ring = ndi.binary_dilation(reg, iterations=1) & ~reg
+        if ring.sum() and np.median(lum[ring]) < 140: bg |= reg
+    if keep is not None: bg |= ~keep
+    fg = ~bg
+    core = ndi.binary_erosion(fg, iterations=2)                  # 확실한 안쪽
+    if core.sum() < 10: core = fg
+    # 가장 가까운 안쪽 픽셀 색
+    _, (iy, ix) = ndi.distance_transform_edt(~core, return_indices=True)
+    F = c[iy, ix]
+    L = lambda a: 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+    band = (ndi.binary_dilation(bg, iterations=3) & fg) | (ndi.binary_dilation(fg, iterations=1) & bg)
+    alpha = np.where(fg, 1.0, 0.0)
+    # 흰 배경과 섞인 정도: 채널마다 (255-현재)/(255-안쪽색) 중 가장 큰 값
+    dF = np.maximum(255 - F, 1); dC = np.clip(255 - c, 0, 255)
+    a_est = np.clip((dC / dF).max(2), 0, 1)
+    # 아주 밝은 옷(흰 패딩 등) 가장자리는 계산이 불안정하므로 원래 판정 유지
+    stable = (255 - F).max(2) > 30
+    alpha = np.where(band & stable, a_est, alpha)
+    alpha = np.where(band & ~stable & fg, 1.0, alpha)
+    rgb = np.where(band[..., None], F, c)
+    alpha[alpha < 0.08] = 0
+    out = np.dstack([np.clip(rgb, 0, 255), alpha * 255]).astype(np.uint8)
+    return out
+
+def downscale(rgba, k):
+    im = Image.fromarray(rgba, 'RGBA')
+    w, h = im.size
+    nw, nh = max(1, round(w * k)), max(1, round(h * k))
+    return im.convert('RGBa').resize((nw, nh), Image.LANCZOS).convert('RGBA')

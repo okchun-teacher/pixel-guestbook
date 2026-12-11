@@ -64,12 +64,12 @@
 
   /* ================= 캐릭터 ================= */
   const spriteCache = new Map();
-  const LU = 64 / 120;   // 레퍼런스 미니미: 키 약 64칸 (정문 기둥의 절반쯤)
+  const LU = 64 / 180;   // 레퍼런스 미니미: 그림 키 180px = 맵 64칸 (정문 기둥의 절반쯤)
   function sprites(l) {
     if (!spriteCache.has(l)) {
       if (window.MinimiLib && MinimiLib.isLib(l)) {
         const s = MinimiLib.sprite(MinimiLib.idOf(l));
-        spriteCache.set(l, { lib: true, frames: [s.canvas], flip: s.flip, w: s.w, h: s.h, foot: s.h, u: LU });
+        spriteCache.set(l, { lib: true, frames: [s.canvas], flip: s.flip, w: s.w, h: s.h, foot: s.h, u: LU * s.u });
       } else {
         const look = M.decode(l);
         const fr = [0, 1, 2, 3].map(f => M.render(look, f));
@@ -328,7 +328,7 @@
       ctx.beginPath(); ctx.ellipse(dx + w / 2, footY - 1, w * 0.3, Math.max(2, w * 0.08), 0, 0, Math.PI * 2); ctx.fill();
       if (sp.lib) {
         if (c.tx < c.x - 0.5 && walking) c.face = -1; else if (c.tx > c.x + 0.5 && walking) c.face = 1;
-        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
+        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
         ctx.save(); ctx.translate(dx + w / 2, dy + h); ctx.rotate(tilt);
         ctx.drawImage(c.face === -1 ? sp.flip : sp.frames[0], -w / 2, -h, w, h);
         ctx.restore(); ctx.imageSmoothingEnabled = false;
@@ -541,10 +541,13 @@
   function head(title, sub) { $('#mkTitle').textContent = title; $('#mkSub').textContent = sub || ''; }
 
   // 레퍼런스 미니미 미리보기 (통통 튀는 애니메이션은 CSS)
+  // scale: 화면 키 = 120px × scale (기기 해상도로 선명하게 그림)
   function libPreview(code, scale, hop) {
     const c = document.createElement('canvas');
-    const id = MinimiLib.idOf(code), s = MinimiLib.sprite(id);
-    c.width = Math.round(s.w * scale); c.height = Math.round(s.h * scale);
+    const s = MinimiLib.sprite(MinimiLib.idOf(code));
+    const cssH = 120 * scale * (s.h * s.u / 180), cssW = cssH * s.w / s.h, r = Math.min(3, window.devicePixelRatio || 1);
+    c.width = Math.round(cssW * r); c.height = Math.round(cssH * r);
+    c.style.width = cssW + 'px'; c.style.height = cssH + 'px';
     const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(s.canvas, 0, 0, c.width, c.height);
     if (hop) c.className = 'hop';
     return c;
@@ -680,7 +683,7 @@
       MinimiLib.META.filter(m => galFilter === 'all' || (galFilter === 'winter' ? (m.id[0] === 'c' || m.id[0] === 'd') : galFilter === 'hat' ? m.hat : (m.len === galFilter || (galFilter === 'L' && m.len === 'M')))).forEach(m => {
         const code = MinimiLib.code(m.id);
         const b = el('button', { class: mk.code === code ? 'sel' : '' });
-        b.append(libPreview(code, 0.8, false));
+        b.append(libPreview(code, 1.0, false));
         b.onclick = () => { mk.code = code; grid.querySelectorAll('button').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); okBtn.disabled = false; };
         grid.append(b);
       });
@@ -832,8 +835,10 @@
     if (!list.length) box.append(el('div', { class: 'note', text: q ? '찾는 이름이 없어요.' : '아직 아무도 없어요. 첫 번째 주인공이 되어 주세요!' }));
     for (const c of list.slice(0, 500)) {
       const cnv = document.createElement('canvas');
-      const sp = c.sp; cnv.width = sp.w; cnv.height = sp.h;
-      cnv.getContext('2d').drawImage(sp.frames[0], 0, 0);
+      const sp = c.sp, r = Math.min(3, window.devicePixelRatio || 1);
+      const H2 = sp.lib ? 66 * (sp.h * sp.u) / 64 : 66, W2 = H2 * sp.w / sp.h;
+      cnv.width = Math.round(W2 * r); cnv.height = Math.round(H2 * r); cnv.style.width = W2 + 'px'; cnv.style.height = H2 + 'px';
+      const g2 = cnv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(sp.frames[0], 0, 0, cnv.width, cnv.height);
       const item = el('div', { class: 'item' }, [cnv, el('div', { class: 't' }, [el('div', { class: 'n', text: c.n + (c.id === myId ? ' (나)' : '') }), el('div', { class: 'm', text: '“' + c.m + '”' })])]);
       item.addEventListener('click', () => { $('#listSheet').classList.remove('open'); centerOn(c.x, c.y - 20); say(c, c.m, 6); });
       if (admin) {

@@ -1,0 +1,97 @@
+import numpy as np, json
+from PIL import Image, ImageDraw
+from scipy import ndimage as ndi
+from extract import boxes, grid_boxes
+from matte import matte, downscale
+
+TARGET = 180  # 기준 키(px) — 선명한 휴대폰 화면에 맞춤
+sheets = [('ref1_parts_basic.png', 0.64, 150, 'a'), ('ref2_parts_full.png', 0.42, 120, 'b'), ('ref3_winter_clothes.png', 0.5, 120, 'c'), ('ref4_winter_more.png', 0.53, 12, 'd')]
+
+def skin_like(p):
+    r, g, b = p[..., 0], p[..., 1], p[..., 2]
+    y = 0.299*r + 0.587*g + 0.114*b
+    cb = 128 - 0.168736*r - 0.331264*g + 0.5*b
+    cr = 128 + 0.5*r - 0.418688*g - 0.081312*b
+    return (y > 120) & (cr > 135) & (cr < 175) & (cb > 85) & (cb < 128)
+
+def dominant(px, k=3):
+    if len(px) < 8: return None
+    px = px.astype(float)
+    order = np.argsort(px.sum(1)); c = px[order[np.linspace(0, len(px)-1, k).astype(int)]].copy()
+    for _ in range(10):
+        d = ((px[:, None, :] - c[None]) ** 2).sum(-1); lab = d.argmin(1)
+        for j in range(k):
+            if (lab == j).any(): c[j] = px[lab == j].mean(0)
+    cnt = np.bincount(lab, minlength=k)
+    return c[cnt.argmax()].round().astype(int).tolist(), cnt.max() / len(px)
+
+items = []
+for path, ymf, mh, tag in sheets:
+    if tag == 'd':
+        im, gb = grid_boxes(path, ymf, mh)
+        bxs = [g[:4] for g in gb]; keeps = [g[4] for g in gb]
+    else:
+        im, bxs = boxes(path, ymf, mh); keeps = [None] * len(bxs)
+    a = np.asarray(im).astype(int)
+    hs = sorted(b[2]-b[0] for b in bxs); med = hs[len(hs)//2]
+    k = TARGET / med
+    for i, (y0, x0, y1, x1) in enumerate(bxs):
+        pad = 3
+        if keeps[i] is not None:   # 옆 칸에서 넘어온 머리카락 등은 지움
+            src = np.full_like(a, 255); src[y0:y1, x0:x1][keeps[i]] = a[y0:y1, x0:x1][keeps[i]]
+        else: src = a
+        crop = src[max(0, y0-pad):y1+pad, max(0, x0-pad):x1+pad]
+        rgba = matte(crop)
+        sp = Image.fromarray(rgba, 'RGBA')
+        sp = sp.crop(sp.getbbox())
+        kk = min(k, 1.0)                     # 원본보다 키우지는 않음 (흐려지지 않게) → 화면에서 키움
+        small = downscale(np.asarray(sp), kk) if kk < 1 else sp
+        u = round(k / kk, 4)                 # 화면에서 키울 배율
+        # 특징 (원본 크기에서)
+        S = np.asarray(sp).astype(int); H, W = S.shape[:2]; vis = S[..., 3] > 0; rgb = S[..., :3]
+        notskin = ~skin_like(rgb); notwhite = rgb.min(2) < 235
+        def region(ya, yb, xa, xb, extra=None):
+            m = vis.copy(); m[:int(H*ya)] = False; m[int(H*yb):] = False; m[:, :int(W*xa)] = False; m[:, int(W*xb):] = False
+            m &= notskin
+            if extra is not None: m &= extra
+            return rgb[m]
+        hair = dominant(region(0.03, 0.30, 0.15, 0.85, notwhite))
+        hair_c = np.array(hair[0]) if hair else np.array([40, 30, 30])
+        side = np.concatenate([region(0.40, 0.62, 0.0, 0.2), region(0.40, 0.62, 0.8, 1.0)])
+        long_frac = float((np.abs(side - hair_c).sum(1) < 70).mean()) if len(side) else 0.0
+        top = dominant(region(0.50, 0.66, 0.28, 0.72))
+        bottom = dominant(region(0.76, 0.86, 0.25, 0.75))
+        items.append(dict(id=f'{tag}{i+1:02d}', img=small, u=u, hair=hair[0] if hair else None, long=round(long_frac, 2),
+                          top=top[0] if top else None, bottom=bottom[0] if bottom else None))
+
+# 머리 길이·안경·모자 (그림을 보고 직접 붙인 값)
+TAGS_L = set("""a01 a02 b01 b03 b05 b07 b09 b11 b13 b15 b17 b19 c02 c04 c06 c08 c10 c11 c13 c15 c17 c19 c22 c24 c26 c28 c30 d01 d02 d03 d05 d06 d07 d08 d09 d10 d11 d12 d13 d14 d15 d16 d17 d18 d19 d21 d23 d24 d25 d27 d28 d30 d31 d33 d36 d37 d38 d39 d43 d46 d47 d48""".split())
+TAGS_M = set("""a03 d29 d34 d40 d42""".split()); TAGS_GL = ['b12']; TAGS_HAT = ['b11', 'b14', 'c02', 'c08', 'c11', 'c14', 'c19', 'c23', 'c24', 'd11', 'd25', 'd40', 'd42', 'd46', 'd47']
+for it in items:
+    i = it['id']; it['len'] = 'L' if i in TAGS_L else 'M' if i in TAGS_M else 'S'
+    it['gl'] = 1 if i in TAGS_GL else 0; it['hat'] = 1 if i in TAGS_HAT else 0; it.pop('long', None)
+
+# 아틀라스 묶기
+pad = 2; maxw = 2048; x = y = 0; rowh = 0
+for it in items:
+    w, h = it['img'].size
+    if x + w + pad > maxw: x = 0; y += rowh + pad; rowh = 0
+    it['x'], it['y'] = x, y; x += w + pad; rowh = max(rowh, h)
+AH = y + rowh
+atlas = Image.new('RGBA', (maxw, AH), (0, 0, 0, 0))
+for it in items: atlas.paste(it['img'], (it['x'], it['y']))
+atlas.save('minimi_atlas.png', optimize=True)
+meta = [{k: v for k, v in it.items() if k != 'img'} | {'w': it['img'].size[0], 'h': it['img'].size[1]} for it in items]
+json.dump(meta, open('minimi_meta.json', 'w'), ensure_ascii=False)
+# 확인용 시트 (번호)
+cols = 16; cw, ch = 80, 150
+sheet = Image.new('RGB', (cols*cw, ((len(items)+cols-1)//cols)*ch), (120, 190, 90))
+d = ImageDraw.Draw(sheet)
+for i, it in enumerate(items):
+    cx, cy = (i % cols)*cw, (i//cols)*ch
+    im2 = it['img']; sheet.paste(im2, (cx + (cw-im2.size[0])//2, cy + ch - 18 - im2.size[1]), im2)
+    d.text((cx+3, cy+ch-15), f"{it['id']} {it['len']}", fill=(0, 0, 0))
+    for j, key in enumerate(['hair', 'top', 'bottom']):
+        if it[key]: d.rectangle([cx+3+j*10, cy+3, cx+11+j*10, cy+11], fill=tuple(it[key]), outline=(0, 0, 0))
+sheet.save('check_sheet.png')
+print(len(items), 'atlas', atlas.size)
