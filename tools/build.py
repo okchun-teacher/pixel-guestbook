@@ -1,7 +1,7 @@
 import numpy as np, json
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
-from extract import boxes, grid_boxes, blob_boxes
+from extract import boxes, grid_boxes, blob_boxes, refine_by_alpha, extra_blob
 from matte import matte, matte_native, downscale
 
 TARGET = 180  # 기준 키(px) — 선명한 휴대폰 화면에 맞춤
@@ -31,13 +31,21 @@ def dominant(px, k=3):
     return c[cnt.argmax()].round().astype(int).tolist(), cnt.max() / len(px)
 
 items = []
+DIAG = []
 for path, ymf, mh, tag, how in sheets:
     native = np.asarray(Image.open(path).convert('RGBA')) if how == 'alpha' else None
     if tag == 'd' or tag in 'ef':
         im, gb = grid_boxes(path, ymf, mh) if tag == 'd' else blob_boxes(path, ymf)
         bxs = [g[:4] for g in gb]; keeps = [g[4] for g in gb]
+        if tag == 'd':   # 아래쪽 줄 왼쪽에 따로 있는 한 명 추가 (d49)
+            b49, k49 = extra_blob(native[..., 3], int(native.shape[0] * 0.52), int(native.shape[1] * 0.1))
+            bxs.append(b49); keeps.append(k49)
+        if native is not None:   # 칸 경계에서 잘리던 머리카락 살리기
+            bxs, keeps = refine_by_alpha(native[..., 3], bxs, keeps)
+            refined = True
+        else: refined = False
     else:
-        im, bxs = boxes(path, ymf, mh); keeps = [None] * len(bxs)
+        im, bxs = boxes(path, ymf, mh); keeps = [None] * len(bxs); refined = False
     a = np.asarray(im).astype(int)
     hs = sorted(b[2]-b[0] for b in bxs); med = hs[len(hs)//2]
     k = TARGET / med
@@ -50,8 +58,8 @@ for path, ymf, mh, tag, how in sheets:
             if keeps[i] is not None:
                 kk0 = np.zeros(crop.shape[:2], bool)
                 kk0[y0-ya:y1-ya, x0-xa:x1-xa] = ndi.binary_fill_holes(keeps[i])
-                keep = ndi.binary_dilation(kk0, iterations=4)
-            rgba = matte_native(crop, keep)
+                keep = kk0 if refined else ndi.binary_dilation(kk0, iterations=4)
+            rgba = matte_native(crop, keep, rel=0.12 if refined else 0.02)   # 몸에서 떨어져 떠 있는 조각은 버림
         else:
             pad = 3
             if keeps[i] is not None:   # 옆 칸에서 넘어온 머리카락·장식은 지움 (캐릭터 안쪽 흰 부분은 살림)
@@ -59,7 +67,9 @@ for path, ymf, mh, tag, how in sheets:
                 src = np.full_like(a, 255); src[y0:y1, x0:x1][keeps[i]] = a[y0:y1, x0:x1][keeps[i]]
             else: src = a
             crop = src[max(0, y0-pad):y1+pad, max(0, x0-pad):x1+pad]
-            rgba = matte(crop)
+            rgba = matte(crop, pockets=(tag == 'a'))
+        oy, ox = max(0, y0-pad), max(0, x0-pad)
+        DIAG.append((path, how, f'{tag}{i+1:02d}', oy, ox, rgba[..., 3] > 0))
         sp = Image.fromarray(rgba, 'RGBA')
         sp = sp.crop(sp.getbbox())
         kk = min(k, 1.0)                     # 원본보다 키우지는 않음 (흐려지지 않게) → 화면에서 키움
@@ -113,3 +123,5 @@ for i, it in enumerate(items):
         if it[key]: d.rectangle([cx+3+j*10, cy+3, cx+11+j*10, cy+11], fill=tuple(it[key]), outline=(0, 0, 0))
 sheet.save('check_sheet.png')
 print(len(items), 'atlas', atlas.size)
+
+import pickle; pickle.dump(DIAG, open('/tmp/diag.pkl', 'wb'))

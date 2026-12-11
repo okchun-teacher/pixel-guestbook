@@ -6,11 +6,11 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 
-def matte(crop, keep=None):
+def matte(crop, keep=None, pockets=False):
     c = crop.astype(float)
     mn, mx = c.min(2), c.max(2)
     near_white = (mn >= 238) & (mx - mn <= 16)
-    lab, n = ndi.label(near_white)
+    lab, n = ndi.label(near_white, structure=np.ones((3, 3)) if pockets else None)
     border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
     bg = np.isin(lab, list(border))
     # 막힌 틈 (팔과 몸 사이 등): 꽤 넓고 아주 평평한 흰 영역
@@ -24,6 +24,15 @@ def matte(crop, keep=None):
         if reg.sum() < 30: continue
         ring = ndi.binary_dilation(reg, iterations=1) & ~reg
         if ring.sum() and np.median(lum[ring]) < 140: bg |= reg
+    if pockets:
+        # 곱슬머리 사이에 갇힌 작은 흰 틈 (흰 점처럼 남던 것): 둘레가 진한 머리색이면 배경
+        pw = (mn >= 222) & (mx - mn <= 22) & ~bg
+        lab3, n3 = ndi.label(pw, structure=np.ones((3, 3)))
+        for j in range(1, n3 + 1):
+            reg = lab3 == j
+            if reg.sum() > 120: continue
+            ring = ndi.binary_dilation(reg, iterations=2) & ~reg & ~bg
+            if ring.sum() and np.median(lum[ring]) < 150: bg |= reg
     if keep is not None: bg |= ~keep
     fg = ~bg
     core = ndi.binary_erosion(fg, iterations=2)                  # 확실한 안쪽
@@ -52,7 +61,7 @@ def downscale(rgba, k):
     nw, nh = max(1, round(w * k)), max(1, round(h * k))
     return im.convert('RGBa').resize((nw, nh), Image.LANCZOS).convert('RGBA')
 
-def matte_native(rgba, keep=None, min_a=24, speck=40):
+def matte_native(rgba, keep=None, min_a=24, speck=40, rel=0.02):
     """배경을 이미 지운(투명) 파일: 그 투명도를 그대로 쓰고, 희미한 잡티·떨어진 작은 점만 정리"""
     a = rgba.astype(float).copy()
     al = a[..., 3]
@@ -65,8 +74,16 @@ def matte_native(rgba, keep=None, min_a=24, speck=40):
         sizes = ndi.sum(solid, lab, range(1, n + 1))
         big = sizes.max()
         for j in range(n):
-            if sizes[j] < max(speck, big * 0.02):
+            if sizes[j] < max(speck, big * rel):
                 al[lab == j + 1] = 0
+    if rel > 0.05:   # 진한 부분 기준으로도 한 번 더: 옅은 테두리로만 이어진 떠 있는 조각 제거
+        strong = al > 100
+        lab, n = ndi.label(strong, structure=np.ones((3, 3)))
+        if n > 1:
+            sizes = ndi.sum(strong, lab, range(1, n + 1)); big = sizes.max()
+            drop = np.isin(lab, [j + 1 for j in range(n) if sizes[j] < big * 0.12])
+            keepmain = ndi.binary_dilation(strong & ~drop, iterations=3)
+            al[(ndi.binary_dilation(drop, iterations=3) & ~keepmain) | drop] = 0
     a[..., 3] = al
     a[al == 0, :3] = 0
     return np.clip(a, 0, 255).astype(np.uint8)

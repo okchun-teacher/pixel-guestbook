@@ -82,3 +82,32 @@ def blob_boxes(path, ymax_frac, min_h=120, rel=0.25):
             ys, xs = np.where(keep)
             res.append((r0 + ys.min(), xs.min(), r0 + ys.max() + 1, xs.max() + 1, keep[ys.min():ys.max()+1, xs.min():xs.max()+1]))
     return im, res
+
+def refine_by_alpha(alpha, bxs, keeps, lo=8):
+    """투명 파일로 캐릭터 영역을 다시 나눔: 각 캐릭터 몸통에서 시작해 이어진 부분을 넓혀 감.
+    칸 경계를 넘어간 머리카락도 원래 주인에게 붙고, 이웃과 붙은 곳에서만 나뉨"""
+    from skimage.segmentation import watershed
+    H, W = alpha.shape
+    markers = np.zeros((H, W), np.int32)
+    for i, ((y0, x0, y1, x1), k) in enumerate(zip(bxs, keeps)):
+        seed = ndi.binary_erosion(k, iterations=3)
+        if seed.sum() < 50: seed = k
+        markers[y0:y1, x0:x1][seed & (markers[y0:y1, x0:x1] == 0)] = i + 1
+    mask = alpha > lo
+    lab = watershed(np.zeros((H, W), np.uint8), markers, mask=mask)
+    out_b, out_k = [], []
+    for i in range(len(bxs)):
+        reg = lab == i + 1
+        ys, xs = np.where(reg)
+        y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        out_b.append((y0, x0, y1, x1)); out_k.append(reg[y0:y1, x0:x1])
+    return out_b, out_k
+
+def extra_blob(alpha, y_from, x_to, thr=90):
+    """시트 아래쪽에 따로 있는 캐릭터 한 명 (가장 큰 덩어리)"""
+    m = alpha > thr; m[:y_from] = False; m[:, x_to:] = False
+    lab, n = ndi.label(m, structure=np.ones((3, 3)))
+    sz = ndi.sum(m, lab, range(1, n + 1)); j = int(np.argmax(sz)) + 1
+    ys, xs = np.where(lab == j)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    return (y0, x0, y1, x1), (lab == j)[y0:y1, x0:x1]
