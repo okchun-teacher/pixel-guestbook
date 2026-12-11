@@ -51,3 +51,22 @@ def downscale(rgba, k):
     w, h = im.size
     nw, nh = max(1, round(w * k)), max(1, round(h * k))
     return im.convert('RGBa').resize((nw, nh), Image.LANCZOS).convert('RGBA')
+
+def matte_native(rgba, keep=None, min_a=24, speck=40):
+    """배경을 이미 지운(투명) 파일: 그 투명도를 그대로 쓰고, 희미한 잡티·떨어진 작은 점만 정리"""
+    a = rgba.astype(float).copy()
+    al = a[..., 3]
+    al[al < min_a] = 0
+    if keep is not None:
+        al[~keep] = 0
+    solid = al > 0
+    lab, n = ndi.label(solid, structure=np.ones((3, 3)))
+    if n > 1:
+        sizes = ndi.sum(solid, lab, range(1, n + 1))
+        big = sizes.max()
+        for j in range(n):
+            if sizes[j] < max(speck, big * 0.02):
+                al[lab == j + 1] = 0
+    a[..., 3] = al
+    a[al == 0, :3] = 0
+    return np.clip(a, 0, 255).astype(np.uint8)
