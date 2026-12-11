@@ -25,11 +25,11 @@
 
   /* ================= 캔버스 · 카메라 ================= */
   const cv = $('#stage'), ctx = cv.getContext('2d');
-  const bg = Wd.build();
   let dpr = 1, CW = 0, CH = 0, Z = 4, camX = 0, camY = 0;
   let zMin = 1, zMax = 10, TOP = 0;
-  const SU = 0.5;   // 캐릭터 도트 1칸 = 맵 0.5칸 (캐릭터가 더 섬세하게)
-  const even = v => Math.max(2, Math.round(v / 2) * 2);   // TOP: 위쪽 제목줄이 가리는 높이(기기 픽셀)
+  const SU = 0.85;  // 캐릭터 도트 1칸 = 맵 0.85칸 (학교 맵 그림의 문·벤치 크기에 맞춤)
+  // 휴대폰에서는 캐릭터 도트 1칸이 기기 픽셀 정수배가 되도록 확대 배율을 맞춤 (도트가 고르게 보이게)
+  const snap = z => z;   // TOP: 위쪽 제목줄이 가리는 높이(기기 픽셀)
   let follow = null; // {c, until}
 
   function resize() {
@@ -40,9 +40,9 @@
     if (SCREEN) {
       zMin = Math.min(CW / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
     } else {
-      zMin = 2;
-      zMax = Math.max(zMin + 2, even(Math.min(CW, CH) / 90));
-      Z = clamp(even(Math.min(CW / 210, CH / 330)), zMin, zMax);   // 휴대폰은 가로, PC는 세로 기준
+      zMin = snap(Math.min(CW / Wd.W, (CH - TOP) / Wd.H) + 0.5 / SU);
+      zMax = 110 * dpr / 60 / SU;                         // 가장 크게: 캐릭터 키 약 110px
+      Z = clamp(44 * dpr / 60 / SU, zMin, zMax);          // 처음: 캐릭터 키가 화면에서 약 44px
     }
     clampCam();
   }
@@ -55,12 +55,12 @@
   function centerOn(x, y) { camX = x - CW / Z / 2; camY = y - CH / Z / 2; clampCam(); }
   function setZoom(nz, fx, fy) { // fx,fy: 기기 픽셀 기준 고정점
     const wx = camX + fx / Z, wy = camY + fy / Z;
-    Z = clamp(SCREEN ? nz : even(nz), zMin, zMax);
+    Z = clamp(nz, zMin, zMax);
     camX = wx - fx / Z; camY = wy - fy / Z; clampCam();
   }
   window.addEventListener('resize', resize);
   resize();
-  centerOn(Wd.W / 2, 0); camY = -1e9; clampCam();   // 처음엔 학교가 보이게 맨 위에서 시작
+  centerOn(Wd.W / 2 + 18, 0); camY = -1e9; clampCam();   // 처음엔 학교가 보이게 맨 위에서 시작
 
   /* ================= 캐릭터 ================= */
   const spriteCache = new Map();
@@ -72,13 +72,7 @@
     }
     return spriteCache.get(l);
   }
-  function randomSpot() {
-    for (let i = 0; i < 200; i++) {
-      const x = rand(20, Wd.W - 20), y = rand(130, Wd.H - 20);
-      if (Wd.walkable(x, y)) return [x, y];
-    }
-    return [Wd.W / 2, 300];
-  }
+  const randomSpot = () => Wd.randomSpot();
   const chars = new Map();
   let myId = null, store = null, initialDone = false, pendingWelcome = false;
 
@@ -94,9 +88,9 @@
     for (let i = 0; i < 14; i++) {
       const a = rand(0, Math.PI * 2), d = rand(18, 80);
       const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d * 0.8;
-      if (Wd.walkable(x, y)) { c.tx = x; c.ty = y; c.mode = 'walk'; return; }
+      if (Wd.walkable(x, y) && Wd.clearLine(c.x, c.y, x, y)) { c.tx = x; c.ty = y; c.mode = 'walk'; return; }
     }
-    const [x, y] = randomSpot(); c.tx = x; c.ty = y; c.mode = 'walk';
+    c.wait = rand(1, 3);   // 갈 곳이 마땅치 않으면 잠깐 쉬었다가 다시 고르기
   }
   function say(c, text, sec) { c.bubble = { text: String(text), until: now() + sec * 1000 }; }
 
@@ -104,14 +98,14 @@
   function welcome(c, opts) {
     opts = opts || {};
     c.x = Wd.gate.x + rand(-12, 12); c.y = Wd.gate.y - 2;
-    c.tx = Wd.stage.x + rand(-16, 16); c.ty = Wd.stage.y + rand(20, 70);
+    c.tx = Wd.stage.x + rand(-14, 14); c.ty = Wd.stage.y + rand(-10, 30);
     c.mode = 'arrive';
     if (opts.follow) follow = { c, until: now() + 9000 };
     if (opts.gather) {
       const others = [...chars.values()].filter(o => o !== c && o.mode !== 'held')
         .map(o => ({ o, d: (o.x - c.tx) ** 2 + (o.y - c.ty) ** 2 })).sort((a, b) => a.d - b.d).slice(0, 14);
       others.forEach(({ o }, i) => {
-        const a = (i / others.length) * Math.PI * 2 + rand(-0.15, 0.15), r = 24 + (i % 2) * 13;
+        const a = (i / others.length) * Math.PI * 2 + rand(-0.15, 0.15), r = 34 + (i % 2) * 20;
         o.tx = c.tx + Math.cos(a) * r * 1.25; o.ty = c.ty + Math.sin(a) * r * 0.75;
         o.mode = 'gather'; o.greet = GREET[i % GREET.length]; o.gatherUntil = now() + 11000;
       });
@@ -233,23 +227,13 @@
     lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + padY + lh * i + lh / 2 + 1));
   }
   function draw() {
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#8ccc58'; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = '#5fa83a'; ctx.fillRect(0, 0, CW, CH);
     const ox = Math.round(-camX * Z), oy = Math.round(-camY * Z);
-    ctx.drawImage(bg, 0, 0, Wd.W, Wd.H, ox, oy, Math.round(Wd.W * Z), Math.round(Wd.H * Z));
-
-    // 현수막 · 학교 이름
-    const bfs = Math.round(Wd.banner.h * Z * 0.68);
-    if (bfs / dpr >= 6) {
-      ctx.font = `${bfs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#fff7e0';
-      ctx.fillText(CFG.banner, ox + Wd.banner.x * Z, oy + Wd.banner.y * Z, Wd.banner.w * Z * 0.94);
+    if (Wd.image.complete && Wd.image.naturalWidth) {
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(Wd.image, ox, oy, Math.round(Wd.W * Z), Math.round(Wd.H * Z));
     }
-    const pfs = Math.round(Wd.plaque.h * Z * 0.72);
-    if (CFG.school && pfs / dpr >= 6) {
-      ctx.font = `${pfs}px ${FONT}`; ctx.fillStyle = '#ffffff';
-      ctx.fillText(CFG.school, ox + Wd.plaque.x * Z, oy + Wd.plaque.y * Z, Wd.plaque.w * Z * 0.95);
-    }
+    ctx.imageSmoothingEnabled = false;
 
     // 캐릭터
     const list = [...chars.values()].sort((a, b) => a.y - b.y);
@@ -276,7 +260,7 @@
     }
     // 내 캐릭터 표시 화살표
     if (mine && !(chars.get(myId) || {}).bubble) {
-      const s = Math.max(2, Math.round(Z * 0.45)), bob = Math.round(Math.sin(t / 220) * 2 * s / 2);
+      const s = Math.max(2, Math.round(Z * SU * 0.9)), bob = Math.round(Math.sin(t / 220) * 2 * s / 2);
       const ax = Math.round(mine[0]), ay = Math.round(mine[1] - s * 6 + bob);
       ctx.fillStyle = '#231816'; for (let i = 0; i < 5; i++) ctx.fillRect(ax - (5 - i) * s, ay + i * s, (5 - i) * 2 * s, s);
       ctx.fillStyle = '#ffd54a'; for (let i = 0; i < 4; i++) ctx.fillRect(ax - (4 - i) * s + s * 0.5, ay + i * s + s * 0.3, (4 - i) * 2 * s - s, s * 0.8);
@@ -349,7 +333,7 @@
     } else if (gesture.type === 'drag') {
       if (Math.hypot(x - gesture.sx, y - gesture.sy) > 6 * dpr) gesture.moved = true;
       const c = gesture.c;
-      c.x = clamp(camX + x / Z, 12, Wd.W - 12); c.y = clamp(camY + y / Z + c.sp.foot * SU * 0.45, 34, Wd.H - 6);
+      c.x = clamp(camX + x / Z, 20, Wd.W - 20); c.y = clamp(camY + y / Z + c.sp.foot * SU * 0.45, 440, Wd.H - 6);
       c.tx = c.x; c.ty = c.y;
     }
   });
@@ -372,7 +356,7 @@
   cv.addEventListener('wheel', e => {
     e.preventDefault();
     const [x, y] = devPt(e);
-    setZoom(SCREEN ? Z * (e.deltaY < 0 ? 1.15 : 0.87) : Z + (e.deltaY < 0 ? 1 : -1), x, y);
+    setZoom(Z * (e.deltaY < 0 ? 1.15 : 0.87), x, y);
   }, { passive: false });
 
   /* ================= 화면 UI ================= */
