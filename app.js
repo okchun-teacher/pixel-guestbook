@@ -680,7 +680,7 @@
     okBtn.disabled = !(mk.code && MinimiLib.isLib(mk.code));
     const render = () => {
       grid.innerHTML = '';
-      MinimiLib.META.filter(m => galFilter === 'all' || (galFilter === 'winter' ? (m.id[0] === 'c' || m.id[0] === 'd') : galFilter === 'hat' ? m.hat : (m.len === galFilter || (galFilter === 'L' && m.len === 'M')))).forEach(m => {
+      MinimiLib.META.filter(m => galFilter === 'all' || (galFilter === 'winter' ? 'cdef'.includes(m.id[0]) : galFilter === 'hat' ? m.hat : (m.len === galFilter || (galFilter === 'L' && m.len === 'M')))).forEach(m => {
         const code = MinimiLib.code(m.id);
         const b = el('button', { class: mk.code === code ? 'sel' : '' });
         b.append(libPreview(code, 1.0, false));

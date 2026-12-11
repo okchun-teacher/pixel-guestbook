@@ -1,11 +1,12 @@
 import numpy as np, json
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
-from extract import boxes, grid_boxes
+from extract import boxes, grid_boxes, blob_boxes
 from matte import matte, downscale
 
 TARGET = 180  # 기준 키(px) — 선명한 휴대폰 화면에 맞춤
-sheets = [('ref1_parts_basic.png', 0.64, 150, 'a'), ('ref2_parts_full.png', 0.42, 120, 'b'), ('ref3_winter_clothes.png', 0.5, 120, 'c'), ('ref4_winter_more.png', 0.53, 12, 'd')]
+sheets = [('ref1_parts_basic.png', 0.64, 150, 'a'), ('ref2_parts_full.png', 0.42, 120, 'b'), ('ref3_winter_clothes.png', 0.5, 120, 'c'), ('ref4_winter_more.png', 0.53, 12, 'd'),
+          ('ref5_boys_pixel.png', 0.795, 0, 'e'), ('ref6_boys_illust.png', 0.795, 0, 'f')]
 
 def skin_like(p):
     r, g, b = p[..., 0], p[..., 1], p[..., 2]
@@ -27,8 +28,8 @@ def dominant(px, k=3):
 
 items = []
 for path, ymf, mh, tag in sheets:
-    if tag == 'd':
-        im, gb = grid_boxes(path, ymf, mh)
+    if tag == 'd' or tag in 'ef':
+        im, gb = grid_boxes(path, ymf, mh) if tag == 'd' else blob_boxes(path, ymf)
         bxs = [g[:4] for g in gb]; keeps = [g[4] for g in gb]
     else:
         im, bxs = boxes(path, ymf, mh); keeps = [None] * len(bxs)
@@ -37,7 +38,8 @@ for path, ymf, mh, tag in sheets:
     k = TARGET / med
     for i, (y0, x0, y1, x1) in enumerate(bxs):
         pad = 3
-        if keeps[i] is not None:   # 옆 칸에서 넘어온 머리카락 등은 지움
+        if keeps[i] is not None:   # 옆 칸에서 넘어온 머리카락·장식은 지움 (캐릭터 안쪽 흰 부분은 살림)
+            keeps[i] = ndi.binary_fill_holes(keeps[i])
             src = np.full_like(a, 255); src[y0:y1, x0:x1][keeps[i]] = a[y0:y1, x0:x1][keeps[i]]
         else: src = a
         crop = src[max(0, y0-pad):y1+pad, max(0, x0-pad):x1+pad]
@@ -66,7 +68,7 @@ for path, ymf, mh, tag in sheets:
 
 # 머리 길이·안경·모자 (그림을 보고 직접 붙인 값)
 TAGS_L = set("""a01 a02 b01 b03 b05 b07 b09 b11 b13 b15 b17 b19 c02 c04 c06 c08 c10 c11 c13 c15 c17 c19 c22 c24 c26 c28 c30 d01 d02 d03 d05 d06 d07 d08 d09 d10 d11 d12 d13 d14 d15 d16 d17 d18 d19 d21 d23 d24 d25 d27 d28 d30 d31 d33 d36 d37 d38 d39 d43 d46 d47 d48""".split())
-TAGS_M = set("""a03 d29 d34 d40 d42""".split()); TAGS_GL = ['b12']; TAGS_HAT = ['b11', 'b14', 'c02', 'c08', 'c11', 'c14', 'c19', 'c23', 'c24', 'd11', 'd25', 'd40', 'd42', 'd46', 'd47']
+TAGS_M = set("""a03 d29 d34 d40 d42""".split()); TAGS_GL = ['b12', 'e06', 'f06']; TAGS_HAT = ['b11', 'b14', 'c02', 'c08', 'c11', 'c14', 'c19', 'c23', 'c24', 'd11', 'd25', 'd40', 'd42', 'd46', 'd47', 'e05', 'e07', 'e08', 'f05', 'f07', 'f08']
 for it in items:
     i = it['id']; it['len'] = 'L' if i in TAGS_L else 'M' if i in TAGS_M else 'S'
     it['gl'] = 1 if i in TAGS_GL else 0; it['hat'] = 1 if i in TAGS_HAT else 0; it.pop('long', None)

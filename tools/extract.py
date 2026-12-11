@@ -63,3 +63,22 @@ def grid_boxes(path, ymax_frac, ncols, min_h=120):
             ys, xs = np.where(keep)
             res.append((r0 + ys.min(), c0 + xs.min(), r0 + ys.max() + 1, c0 + xs.max() + 1, keep[ys.min():ys.max()+1, xs.min():xs.max()+1]))
     return im, res
+
+def blob_boxes(path, ymax_frac, min_h=120, rel=0.25):
+    """배경이 투명한(또는 흰) 시트: 줄마다 큰 덩어리 = 캐릭터 하나. 하트·음표 같은 작은 장식은 버림"""
+    im = load_white(path); a = np.asarray(im).astype(int)
+    H, W = a.shape[:2]
+    m = a.min(axis=2) < 236
+    m[int(H * ymax_frac):] = False
+    res = []
+    for r0, r1 in runs(m.sum(axis=1), 6):
+        if r1 - r0 < min_h: continue
+        band = m[r0:r1]
+        lab, n = ndi.label(ndi.binary_dilation(band, iterations=2))
+        sizes = ndi.sum(band, lab, range(1, n + 1))
+        for j in np.argsort([ndi.find_objects(lab)[k][1].start for k in range(n)]):
+            if sizes[j] < sizes.max() * rel: continue
+            keep = (lab == j + 1) & band
+            ys, xs = np.where(keep)
+            res.append((r0 + ys.min(), xs.min(), r0 + ys.max() + 1, xs.max() + 1, keep[ys.min():ys.max()+1, xs.min():xs.max()+1]))
+    return im, res
