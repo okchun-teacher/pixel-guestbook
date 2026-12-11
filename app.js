@@ -89,6 +89,51 @@
     }
     return [Wd.stage.x, Wd.stage.y];
   }
+  // 막힌 곳을 돌아가는 길 찾기 (16칸 격자 너비우선탐색)
+  const CELL = 16, GW = Math.ceil(Wd.W / CELL), GH = Math.ceil(Wd.H / CELL);
+  let gridOk = null;
+  function grid() {
+    if (gridOk) return gridOk;
+    gridOk = new Uint8Array(GW * GH);
+    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) gridOk[gy * GW + gx] = Wd.walkable(gx * CELL + CELL / 2, gy * CELL + CELL / 2) ? 1 : 0;
+    return gridOk;
+  }
+  function findPath(x0, y0, x1, y1) {
+    if (Wd.clearLine(x0, y0, x1, y1)) return [[x1, y1]];
+    const g = grid(), cell = (x, y) => Math.max(0, Math.min(GW - 1, Math.floor(x / CELL))) + Math.max(0, Math.min(GH - 1, Math.floor(y / CELL))) * GW;
+    const start = cell(x0, y0), goal = cell(x1, y1);
+    const prev = new Int32Array(GW * GH).fill(-1); prev[start] = start;
+    const q = [start];
+    for (let qi = 0; qi < q.length; qi++) {
+      const cur = q[qi]; if (cur === goal) break;
+      const cx = cur % GW, cy = (cur / GW) | 0;
+      for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const nx = cx + ax, ny = cy + ay; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+        const n = ny * GW + nx; if (prev[n] !== -1 || (!g[n] && n !== goal)) continue;
+        prev[n] = cur; q.push(n);
+      }
+    }
+    if (prev[goal] === -1) return [];   // 갈 수 없는 곳이면 제자리
+    const pts = [];
+    for (let c = goal; c !== start; c = prev[c]) pts.push([(c % GW) * CELL + CELL / 2, ((c / GW) | 0) * CELL + CELL / 2]);
+    pts.reverse(); pts[pts.length - 1] = [x1, y1];
+    // 바로 보이는 점은 건너뛰어 부드럽게
+    const out = []; let ax = x0, ay = y0, i = 0;
+    while (i < pts.length) {
+      let j = pts.length - 1;
+      while (j > i && !Wd.clearLine(ax, ay, pts[j][0], pts[j][1])) j--;
+      out.push(pts[j]); [ax, ay] = pts[j]; i = j + 1;
+    }
+    return out;
+  }
+  let tapMark = null;
+  function goTo(c, wx, wy) {
+    const [x, y] = nearestWalkable(wx, wy);
+    c.path = findPath(c.x, c.y, x, y);
+    if (!c.path.length) { say(c, '거긴 못 가요!', 2); return; }
+    [c.tx, c.ty] = c.path.shift(); c.mode = 'go'; c.bubble = null;
+    tapMark = { x, y, t: now() };
+  }
   const randomSpot = () => Wd.randomSpot();
   const chars = new Map();
   let myId = null, store = null, initialDone = false, pendingWelcome = false;
@@ -141,7 +186,7 @@
         if (e.id === myId && pendingWelcome) {
           pendingWelcome = false;
           welcome(c, { gather: true, follow: true });
-          toast(`${e.n}님, 졸업식 꽃길에 오신 걸 환영해요! 🎉`);
+          toast(`${e.n}님, 환영해요! 🎉 빈 곳을 톡 누르면 내 미니미가 걸어가요`, 5000);
         } else if (initialDone) {
           welcome(c, { gather: SCREEN, follow: SCREEN });
           toast(`${e.n}님이 들어왔어요!`);
@@ -173,11 +218,13 @@
       if (c.blink < 0) { c.blinkOn = 0.14; c.blink = rand(2.5, 6); }
       if (c.blinkOn > 0) c.blinkOn -= dt;
       if (c.mode === 'held') continue;
-      if (c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive') {
-        const sp = c.mode === 'walk' ? 15 : c.mode === 'gather' ? 42 : 56;
+      if (c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive' || c.mode === 'go') {
+        const sp = c.mode === 'walk' ? 15 : c.mode === 'gather' ? 42 : c.mode === 'go' ? 60 : 56;
         const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
-        if (d < 1) {
-          if (c.mode === 'arrive') { say(c, c.m, 7); burst(c.x, c.y - 30, 46); c.wait = 9; }
+        if (d < 1 && c.mode === 'go' && c.path && c.path.length) { [c.tx, c.ty] = c.path.shift(); }
+        else if (d < 1) {
+          if (c.mode === 'go') { c.wait = 12; }
+          else if (c.mode === 'arrive') { say(c, c.m, 7); burst(c.x, c.y - 30, 46); c.wait = 9; }
           else if (c.mode === 'gather') { say(c, c.greet || '환영해!', 3.8); c.wait = Math.max(1, (c.gatherUntil - t) / 1000); }
           else c.wait = rand(1.5, 6);
           c.mode = 'idle'; c.wt = 0;
@@ -262,13 +309,14 @@
     let mine = null;
     for (const c of list) {
       const sp = c.sp, u = sp.u;
-      const walking = c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive';
+      const walking = c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive' || c.mode === 'go';
       let f = walking ? (Math.floor(c.wt * 7) % 2 ? 1 : 2) : (c.blinkOn > 0 ? 3 : 0);
       let lift = c.mode === 'held' ? 8 * SU / u : (f === 1 || f === 2) ? 1 : 0;
       let tilt = 0;
       if (sp.lib) {   // 그림 한 장짜리 미니미: 통통 튀며 좌우로 살짝 흔들며 걷기
         const ph = c.wt * 11;
         lift = c.mode === 'held' ? 18 : walking ? Math.abs(Math.sin(ph)) * 5 : 0;
+        if (c.jumpAt) { const p = (t - c.jumpAt) / 520; if (p < 1) lift += Math.sin(Math.PI * p) * 26; else c.jumpAt = 0; }
         tilt = walking ? Math.sin(ph) * 0.07 : 0;
       }
       const dx = Math.round((c.x - sp.w * u / 2 - camX) * Z), dy = Math.round((c.y - (sp.foot + lift) * u - camY) * Z);
@@ -297,6 +345,15 @@
       ctx.fillStyle = '#231816'; for (let i = 0; i < 5; i++) ctx.fillRect(ax - (5 - i) * s, ay + i * s, (5 - i) * 2 * s, s);
       ctx.fillStyle = '#ffd54a'; for (let i = 0; i < 4; i++) ctx.fillRect(ax - (4 - i) * s + s * 0.5, ay + i * s + s * 0.3, (4 - i) * 2 * s - s, s * 0.8);
     }
+    // 톡 누른 곳 표시
+    if (tapMark) {
+      const p = (t - tapMark.t) / 700;
+      if (p > 1) tapMark = null;
+      else {
+        ctx.strokeStyle = `rgba(255,213,74,${1 - p})`; ctx.lineWidth = Math.max(2, 2 * dpr);
+        ctx.beginPath(); ctx.ellipse((tapMark.x - camX) * Z, (tapMark.y - camY) * Z, (8 + 16 * p) * Z, (4 + 8 * p) * Z, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
     for (const [c, x, y] of bubbles) drawBubble(c.bubble.text, x, y, bpx);
     for (const p of parts) {
       ctx.fillStyle = p.c;
@@ -309,6 +366,7 @@
     const t = now(), dt = Math.min(0.05, (t - last) / 1000); last = t;
     update(dt); draw();
     requestAnimationFrame(loop);
+  if (params.has('debug')) window.__gb = { chars, get cam() { return { camX, camY, Z, dpr }; } };
   }
   requestAnimationFrame(loop);
 
@@ -382,7 +440,13 @@
     } else if (gesture.type === 'pan' && !gesture.moved && now() - gesture.t < 450) {
       const [x, y] = devPt(e);
       const c = hit(x, y);
-      if (c) { say(c, c.m, 5.5); if (c.mode === 'walk') { c.mode = 'idle'; c.wait = 3; } }
+      if (c) {   // 캐릭터를 누르면 폴짝 뛰며 한마디
+        say(c, c.m, 5.5); c.jumpAt = now();
+        if (c.mode === 'walk') { c.mode = 'idle'; c.wait = 3; }
+      } else {   // 빈 곳을 누르면 내 미니미가 그쪽으로 걸어감
+        const me = myId && chars.get(myId);
+        if (me && !SCREEN) goTo(me, camX + x / Z, camY + y / Z);
+      }
     }
     gesture = null;
   }
@@ -613,7 +677,7 @@
     okBtn.disabled = !(mk.code && MinimiLib.isLib(mk.code));
     const render = () => {
       grid.innerHTML = '';
-      MinimiLib.META.filter(m => galFilter === 'all' || (galFilter === 'winter' ? m.id[0] === 'c' : galFilter === 'hat' ? m.hat : (m.len === galFilter || (galFilter === 'L' && m.len === 'M')))).forEach(m => {
+      MinimiLib.META.filter(m => galFilter === 'all' || (galFilter === 'winter' ? (m.id[0] === 'c' || m.id[0] === 'd') : galFilter === 'hat' ? m.hat : (m.len === galFilter || (galFilter === 'L' && m.len === 'M')))).forEach(m => {
         const code = MinimiLib.code(m.id);
         const b = el('button', { class: mk.code === code ? 'sel' : '' });
         b.append(libPreview(code, 0.8, false));
