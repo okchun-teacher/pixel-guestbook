@@ -41,8 +41,8 @@
       zMin = Math.min(CW / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
     } else {
       zMin = snap(Math.min(CW / Wd.W, (CH - TOP) / Wd.H) + 0.5 / SU);
-      zMax = 110 * dpr / 60 / SU;                         // 가장 크게: 캐릭터 키 약 110px
-      Z = clamp(44 * dpr / 60 / SU, zMin, zMax);          // 처음: 캐릭터 키가 화면에서 약 44px
+      zMax = 150 * dpr / 64;                              // 가장 크게: 캐릭터 키 약 150px
+      Z = clamp(62 * dpr / 64, zMin, zMax);               // 처음: 캐릭터 키가 화면에서 약 62px
     }
     clampCam();
   }
@@ -64,13 +64,30 @@
 
   /* ================= 캐릭터 ================= */
   const spriteCache = new Map();
+  const LU = 64 / 120;   // 레퍼런스 미니미: 키 약 64칸 (정문 기둥의 절반쯤)
   function sprites(l) {
     if (!spriteCache.has(l)) {
-      const look = M.decode(l);
-      const fr = [0, 1, 2, 3].map(f => M.render(look, f));
-      spriteCache.set(l, { frames: fr.map(f => f.canvas), w: fr[0].w, h: fr[0].h, foot: fr[0].footY + 1 });
+      if (window.MinimiLib && MinimiLib.isLib(l)) {
+        const s = MinimiLib.sprite(MinimiLib.idOf(l));
+        spriteCache.set(l, { lib: true, frames: [s.canvas], flip: s.flip, w: s.w, h: s.h, foot: s.h, u: LU });
+      } else {
+        const look = M.decode(l);
+        const fr = [0, 1, 2, 3].map(f => M.render(look, f));
+        spriteCache.set(l, { frames: fr.map(f => f.canvas), w: fr[0].w, h: fr[0].h, foot: fr[0].footY + 1, u: SU });
+      }
     }
     return spriteCache.get(l);
+  }
+  // 꽃밭·건물 위에 서지 않도록 가장 가까운 다닐 수 있는 곳 찾기
+  function nearestWalkable(x, y) {
+    if (Wd.walkable(x, y)) return [x, y];
+    for (let r = 6; r < 400; r += 6) {
+      for (let k = 0; k < 16; k++) {
+        const a = k / 16 * Math.PI * 2, nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r;
+        if (Wd.walkable(nx, ny)) return [nx, ny];
+      }
+    }
+    return [Wd.stage.x, Wd.stage.y];
   }
   const randomSpot = () => Wd.randomSpot();
   const chars = new Map();
@@ -105,8 +122,8 @@
       const others = [...chars.values()].filter(o => o !== c && o.mode !== 'held')
         .map(o => ({ o, d: (o.x - c.tx) ** 2 + (o.y - c.ty) ** 2 })).sort((a, b) => a.d - b.d).slice(0, 14);
       others.forEach(({ o }, i) => {
-        const a = (i / others.length) * Math.PI * 2 + rand(-0.15, 0.15), r = 34 + (i % 2) * 20;
-        o.tx = c.tx + Math.cos(a) * r * 1.25; o.ty = c.ty + Math.sin(a) * r * 0.75;
+        const a = (i / others.length) * Math.PI * 2 + rand(-0.15, 0.15), r = 44 + (i % 2) * 24;
+        [o.tx, o.ty] = nearestWalkable(c.tx + Math.cos(a) * r * 1.25, c.ty + Math.sin(a) * r * 0.75);
         o.mode = 'gather'; o.greet = GREET[i % GREET.length]; o.gatherUntil = now() + 11000;
       });
     }
@@ -237,22 +254,37 @@
 
     // 캐릭터
     const list = [...chars.values()].sort((a, b) => a.y - b.y);
-    const spriteCss = 46 * SU * Z / dpr;
+    const spriteCss = 44 * Z / dpr;
     const lpx = Math.round(clamp(spriteCss * 0.23, 9, 15) * dpr);
     const bpx = Math.round(clamp(spriteCss * 0.27, 11, 17) * dpr);
     const t = now();
     const bubbles = [];
     let mine = null;
     for (const c of list) {
-      const sp = c.sp;
+      const sp = c.sp, u = sp.u;
       const walking = c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive';
       let f = walking ? (Math.floor(c.wt * 7) % 2 ? 1 : 2) : (c.blinkOn > 0 ? 3 : 0);
-      const lift = c.mode === 'held' ? 8 : (f === 1 || f === 2) ? 1 : 0;
-      const dx = Math.round((c.x - sp.w * SU / 2 - camX) * Z), dy = Math.round((c.y - (sp.foot + lift) * SU - camY) * Z);
-      const w = Math.round(sp.w * SU * Z), h = Math.round(sp.h * SU * Z);
+      let lift = c.mode === 'held' ? 8 * SU / u : (f === 1 || f === 2) ? 1 : 0;
+      let tilt = 0;
+      if (sp.lib) {   // 그림 한 장짜리 미니미: 통통 튀며 좌우로 살짝 흔들며 걷기
+        const ph = c.wt * 11;
+        lift = c.mode === 'held' ? 18 : walking ? Math.abs(Math.sin(ph)) * 5 : 0;
+        tilt = walking ? Math.sin(ph) * 0.07 : 0;
+      }
+      const dx = Math.round((c.x - sp.w * u / 2 - camX) * Z), dy = Math.round((c.y - (sp.foot + lift) * u - camY) * Z);
+      const w = Math.round(sp.w * u * Z), h = Math.round(sp.h * u * Z);
       if (dx > CW || dy > CH + lpx * 2 || dx + w < 0 || dy + h < -bpx * 4) continue;
-      if (c.mode === 'held') { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(dx + w * 0.2, Math.round((c.y - camY) * Z) - Z, w * 0.6, Z * 2); }
-      ctx.drawImage(sp.frames[f], dx, dy, w, h);
+      const footY = Math.round((c.y - camY) * Z);
+      // 발밑 그림자
+      ctx.fillStyle = 'rgba(30,40,20,.22)';
+      ctx.beginPath(); ctx.ellipse(dx + w / 2, footY - 1, w * 0.3, Math.max(2, w * 0.08), 0, 0, Math.PI * 2); ctx.fill();
+      if (sp.lib) {
+        if (c.tx < c.x - 0.5 && walking) c.face = -1; else if (c.tx > c.x + 0.5 && walking) c.face = 1;
+        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
+        ctx.save(); ctx.translate(dx + w / 2, dy + h); ctx.rotate(tilt);
+        ctx.drawImage(c.face === -1 ? sp.flip : sp.frames[0], -w / 2, -h, w, h);
+        ctx.restore(); ctx.imageSmoothingEnabled = false;
+      } else ctx.drawImage(sp.frames[f], dx, dy, w, h);
       const lb = labelFor(c, lpx);
       ctx.drawImage(lb, Math.round(dx + w / 2 - lb.width / 2), Math.round((c.y - camY) * Z + dpr));
       if (c.bubble) { if (t > c.bubble.until) c.bubble = null; else bubbles.push([c, dx + w / 2, dy]); }
@@ -260,7 +292,7 @@
     }
     // 내 캐릭터 표시 화살표
     if (mine && !(chars.get(myId) || {}).bubble) {
-      const s = Math.max(2, Math.round(Z * SU * 0.9)), bob = Math.round(Math.sin(t / 220) * 2 * s / 2);
+      const s = Math.max(2, Math.round(Z * 0.75)), bob = Math.round(Math.sin(t / 220) * 2 * s / 2);
       const ax = Math.round(mine[0]), ay = Math.round(mine[1] - s * 6 + bob);
       ctx.fillStyle = '#231816'; for (let i = 0; i < 5; i++) ctx.fillRect(ax - (5 - i) * s, ay + i * s, (5 - i) * 2 * s, s);
       ctx.fillStyle = '#ffd54a'; for (let i = 0; i < 4; i++) ctx.fillRect(ax - (4 - i) * s + s * 0.5, ay + i * s + s * 0.3, (4 - i) * 2 * s - s, s * 0.8);
@@ -298,7 +330,7 @@
     const list = [...chars.values()].sort((a, b) => b.y - a.y);
     for (const c of list) {
       const sp = c.sp;
-      if (wx >= c.x - sp.w * SU / 2 + 2 && wx <= c.x + sp.w * SU / 2 - 2 && wy >= c.y - sp.foot * SU && wy <= c.y + 2) return c;
+      if (wx >= c.x - sp.w * sp.u / 2 + 2 && wx <= c.x + sp.w * sp.u / 2 - 2 && wy >= c.y - sp.foot * sp.u && wy <= c.y + 2) return c;
     }
     return null;
   }
@@ -333,7 +365,7 @@
     } else if (gesture.type === 'drag') {
       if (Math.hypot(x - gesture.sx, y - gesture.sy) > 6 * dpr) gesture.moved = true;
       const c = gesture.c;
-      c.x = clamp(camX + x / Z, 20, Wd.W - 20); c.y = clamp(camY + y / Z + c.sp.foot * SU * 0.45, 440, Wd.H - 6);
+      c.x = clamp(camX + x / Z, 20, Wd.W - 20); c.y = clamp(camY + y / Z + c.sp.foot * c.sp.u * 0.45, 440, Wd.H - 6);
       c.tx = c.x; c.ty = c.y;
     }
   });
@@ -343,6 +375,9 @@
     if (gesture.type === 'pinch') { if (ptrs.size === 0) gesture = null; return; }
     if (gesture.type === 'drag') {
       const c = gesture.c; c.mode = 'idle'; c.wait = 6;
+      if (!Wd.walkable(c.x, c.y)) {   // 꽃밭·건물·놀이기구 위에 놓으면 가까운 길로 걸어 나옴
+        [c.tx, c.ty] = nearestWalkable(c.x, c.y); c.mode = 'walk'; say(c, '앗, 여긴 못 서요!', 2.5);
+      }
       if (!gesture.moved) say(c, c.m, 5);
     } else if (gesture.type === 'pan' && !gesture.moved && now() - gesture.t < 450) {
       const [x, y] = devPt(e);
@@ -428,7 +463,7 @@
   }
 
   /* ================= 만들기 흐름 ================= */
-  const mk = { step: 'start', photo: null, res: null, cands: [], sel: -1, look: null, age: 0, n: '', m: '', from: 'pick', photoColors: null };
+  const mk = { step: 'start', photo: null, res: null, cands: [], sel: -1, code: null, n: '', m: '', from: 'pick' };
   const sheet = $('#makeSheet'), body = $('#mkBody'), foot = $('#mkFoot');
   function el(tag, props, kids) {
     const e = document.createElement(tag);
@@ -441,11 +476,24 @@
   }
   function head(title, sub) { $('#mkTitle').textContent = title; $('#mkSub').textContent = sub || ''; }
 
+  // 레퍼런스 미니미 미리보기 (통통 튀는 애니메이션은 CSS)
+  function libPreview(code, scale, hop) {
+    const c = document.createElement('canvas');
+    const id = MinimiLib.idOf(code), s = MinimiLib.sprite(id);
+    c.width = Math.round(s.w * scale); c.height = Math.round(s.h * scale);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(s.canvas, 0, 0, c.width, c.height);
+    if (hop) c.className = 'hop';
+    return c;
+  }
+  function anyPreview(code, scale) {
+    return MinimiLib.isLib(code) ? libPreview(code, scale, true) : livePreview(2, () => M.decode(code), false);
+  }
+
   function openMake() {
     const mine = myId && chars.get(myId);
     previews = [];
     if (mine) {
-      mk.look = M.decode(mine.l); mk.n = mine.n; mk.m = mine.m; mk.from = 'edit-existing';
+      mk.code = mine.l; mk.n = mine.n; mk.m = mine.m; mk.from = 'edit-existing';
       go('name');
     } else go('start');
     sheet.classList.add('open');
@@ -453,7 +501,8 @@
   function go(step) {
     mk.step = step; previews = previews.filter(p => p.canvas.isConnected && false);
     body.innerHTML = ''; foot.innerHTML = ''; body.scrollTop = 0;
-    ({ start: stepStart, tap: stepTap, pick: stepPick, edit: stepEdit, name: stepName })[step]();
+    if (step === 'tap') mk.revealed = false;
+    ({ start: stepStart, tap: stepTap, pick: stepPick, gallery: stepGallery, name: stepName })[step]();
   }
 
   function stepStart() {
@@ -461,15 +510,15 @@
     body.append(el('div', { class: 'bigchoice' }, [
       el('button', { class: 'btn', onclick: () => $('#file').click() }, [
         el('span', { class: 'ico', text: '📷' }),
-        el('span', {}, [document.createTextNode('사진으로 만들기'), el('small', { text: '얼굴·머리·옷 색을 읽어서 4가지로 만들어 줘요' })])
+        el('span', {}, [document.createTextNode('사진으로 찾기'), el('small', { text: '머리 길이·머리색·옷 색이 닮은 미니미 4명을 찾아 줘요' })])
       ]),
-      el('button', { class: 'btn ghost', onclick: () => { mk.look = M.sanitize(Object.assign({}, M.DEFAULT_LOOK, { a: mk.age })); mk.photoColors = null; mk.from = 'edit'; go('edit'); } }, [
-        el('span', { class: 'ico', text: '✏️' }),
-        el('span', {}, [document.createTextNode('사진 없이 꾸미기'), el('small', { text: '머리·옷·소품을 직접 골라요' })])
+      el('button', { class: 'btn ghost', onclick: () => { mk.from = 'gallery'; go('gallery'); } }, [
+        el('span', { class: 'ico', text: '👀' }),
+        el('span', {}, [document.createTextNode('목록에서 고르기'), el('small', { text: `미니미 ${MinimiLib.META.length}명 중에서 직접 골라요` })])
       ])
     ]));
     const note = el('div', { class: 'note' });
-    note.append(el('b', { text: '사진은 서버로 올라가지 않아요.' }), document.createTextNode(' 이 휴대폰 안에서 색만 읽고 바로 버려요. 방명록에는 도트 캐릭터 · 이름 · 한마디만 남아요.'));
+    note.append(el('b', { text: '사진은 서버로 올라가지 않아요.' }), document.createTextNode(' 이 휴대폰 안에서 색만 읽고 바로 버려요. 방명록에는 고른 미니미 · 이름 · 한마디만 남아요.'));
     body.append(note);
   }
 
@@ -501,7 +550,7 @@
     wrapEl.append(view, ring);
     const hint = el('div', { class: 'tapHint' });
     hint.append(el('b', { text: '내 얼굴(코 근처)' }), document.createTextNode('을 톡 눌러 주세요'));
-    body.append(wrapEl, hint, el('div', { class: 'note', text: '여러 명이 함께 찍힌 사진이면 내 얼굴을 누르면 돼요. 얼굴이 크게 나온 전신 사진일수록 옷 색까지 잘 읽어요.' }));
+    body.append(wrapEl, hint, el('div', { class: 'note', text: '여러 명이 함께 찍힌 사진이면 내 얼굴을 누르면 돼요. 머리와 윗옷이 함께 나온 사진일수록 잘 찾아요.' }));
     let done = false;
     view.addEventListener('pointerdown', ev => {
       if (done) return; done = true;
@@ -511,11 +560,10 @@
       setTimeout(() => {
         try {
           mk.res = PhotoAnalyze.analyze(mk.photo, Math.round(x), Math.round(y));
-          mk.photoColors = { hc: mk.res.look.hc, sk: mk.res.look.sk, tc: mk.res.look.tc, t2: mk.res.look.t2, bc: mk.res.look.bc };
-          mk.cands = PhotoAnalyze.candidates(mk.res);
+          mk.cands = MinimiLib.match(mk.res.features, 4).map(MinimiLib.code);
         } catch (err) {
           console.error(err);
-          mk.cands = ['short', 'side', 'long', 'bob'].map(hs => Object.assign({}, M.DEFAULT_LOOK, { hs }));
+          mk.cands = [0, 1, 2, 3].map(() => MinimiLib.code(MinimiLib.random()));
         }
         mk.sel = -1; mk.photo = null; // 원본 사진은 여기서 버림
         go('pick');
@@ -525,46 +573,62 @@
   }
 
   function stepPick() {
-    head('✨ 나를 닮은 픽셀 캐릭터', '마음에 드는 캐릭터를 골라 주세요');
+    head('✨ 나를 닮은 미니미', '마음에 드는 미니미를 골라 주세요');
     const grid = el('div', { id: 'cands' });
-    const okBtn = el('button', { class: 'btn', text: '이걸로 할래요', onclick: () => { mk.look = M.sanitize(Object.assign({}, mk.cands[mk.sel], { a: mk.age })); mk.from = 'pick'; go('name'); } });
+    const okBtn = el('button', { class: 'btn', text: '이걸로 할래요', onclick: () => { mk.code = mk.cands[mk.sel]; mk.from = 'pick'; go('name'); } });
     okBtn.disabled = mk.sel < 0;
-    mk.cands.forEach((l, i) => {
+    mk.cands.forEach((code, i) => {
       const card = el('div', { class: 'cand' + (mk.sel === i ? ' sel' : '') });
-      const load = el('div', { class: 'loading' }, [document.createTextNode('픽셀 옷 입는 중…'), el('div', { class: 'bar' }, [el('i')])]);
+      const load = el('div', { class: 'loading' }, [document.createTextNode('닮은 친구 찾는 중…'), el('div', { class: 'bar' }, [el('i')])]);
       card.append(load);
       grid.append(card);
       const reveal = () => {
         card.innerHTML = '';
-        card.append(livePreview(2, () => Object.assign({}, mk.cands[i], { a: mk.age }), false));
+        card.append(libPreview(code, 1.15, true));
         card.onclick = () => { mk.sel = i; grid.querySelectorAll('.cand').forEach((c, j) => c.classList.toggle('sel', j === i)); okBtn.disabled = false; };
       };
       if (mk.revealed) reveal();
       else {
         requestAnimationFrame(() => requestAnimationFrame(() => { load.querySelector('i').style.width = '100%'; }));
-        setTimeout(reveal, 1300 + i * 280);
+        setTimeout(reveal, 1100 + i * 250);
       }
     });
     mk.revealed = true;
-    setTimeout(() => { mk.revealed = true; }, 0);
-    const seg = el('div', { class: 'seg' });
-    [['어린이 체형', 0], ['어른 체형', 1]].forEach(([t, v]) => {
-      seg.append(el('button', { class: mk.age === v ? 'on' : '', text: t, onclick: () => { mk.age = v; seg.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === v)); } }));
-    });
-    const more = el('div', { style: 'text-align:center;margin-top:8px' }, [el('button', {
-      class: 'linkbtn', text: '✂️ 고른 캐릭터를 직접 더 꾸미기', onclick: () => {
-        if (mk.sel < 0) { toast('먼저 하나를 골라 주세요!'); return; }
-        mk.look = M.sanitize(Object.assign({}, mk.cands[mk.sel], { a: mk.age })); mk.from = 'pick'; go('edit');
-      }
+    const more = el('div', { style: 'text-align:center;margin-top:10px' }, [el('button', {
+      class: 'linkbtn', text: '👀 마음에 드는 게 없으면 전체 목록에서 고르기', onclick: () => { mk.from = 'gallery'; go('gallery'); }
     })]);
-    body.append(grid, seg, more);
+    body.append(grid, more);
     foot.append(el('div', { class: 'row' }, [
-      el('button', { class: 'btn ghost', text: '다시 만들기', onclick: () => { mk.revealed = false; go('start'); } }), okBtn
+      el('button', { class: 'btn ghost', text: '다른 사진', onclick: () => { mk.revealed = false; go('start'); } }), okBtn
     ]));
   }
-  // 새 사진이면 다시 로딩 연출
-  const _go = go;
-  go = function (step) { if (step === 'tap') mk.revealed = false; _go(step); };
+
+  let galFilter = 'all';
+  function stepGallery() {
+    head('👀 미니미 고르기', `${MinimiLib.META.length}명 중에서 나를 닮은 친구를 골라 주세요`);
+    const FILTERS = [['all', '전체'], ['L', '긴 머리'], ['S', '짧은 머리'], ['winter', '겨울옷'], ['hat', '모자']];
+    const chipsBox = el('div', { class: 'chips', style: 'margin-bottom:10px' });
+    const grid = el('div', { class: 'gal' });
+    const okBtn = el('button', { class: 'btn', text: '이걸로 할래요', onclick: () => { mk.from = 'gallery'; go('name'); } });
+    okBtn.disabled = !(mk.code && MinimiLib.isLib(mk.code));
+    const render = () => {
+      grid.innerHTML = '';
+      MinimiLib.META.filter(m => galFilter === 'all' || (galFilter === 'winter' ? m.id[0] === 'c' : galFilter === 'hat' ? m.hat : (m.len === galFilter || (galFilter === 'L' && m.len === 'M')))).forEach(m => {
+        const code = MinimiLib.code(m.id);
+        const b = el('button', { class: mk.code === code ? 'sel' : '' });
+        b.append(libPreview(code, 0.8, false));
+        b.onclick = () => { mk.code = code; grid.querySelectorAll('button').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); okBtn.disabled = false; };
+        grid.append(b);
+      });
+    };
+    FILTERS.forEach(([id, t]) => chipsBox.append(el('button', { class: galFilter === id ? 'on' : '', text: t, onclick: ev => { galFilter = id; chipsBox.querySelectorAll('button').forEach(x => x.classList.remove('on')); ev.currentTarget.classList.add('on'); render(); } })));
+    render();
+    body.append(chipsBox, grid);
+    const editing = myId && chars.has(myId);
+    foot.append(el('div', { class: 'row' }, [
+      el('button', { class: 'btn ghost', text: '뒤로', onclick: () => go(editing ? 'name' : 'start') }), okBtn
+    ]));
+  }
 
   function swatches(list, cur, onPick, photoHex) {
     const box = el('div', { class: 'sw' });
@@ -644,7 +708,7 @@
   function stepName() {
     const editing = mk.from === 'edit-existing';
     head(editing ? '내 미니미 고치기' : '📝 이름과 한마디', '캐릭터 이름과 말풍선에 들어갈 축하 한마디를 적어 주세요');
-    const pv = el('div', { id: 'preview' }); pv.append(livePreview(2, () => mk.look, false));
+    const pv = el('div', { id: 'preview' }); pv.append(anyPreview(mk.code, 1.1));
     const nIn = el('input', { maxlength: String(CFG.maxName * 2), placeholder: '예) 김민준', autocomplete: 'off', enterkeyhint: 'next' });
     const mIn = el('input', { maxlength: String(CFG.maxMessage * 2), placeholder: '예) 졸업 축하해! 꽃길만 걷자', autocomplete: 'off', enterkeyhint: 'done' });
     nIn.value = mk.n; mIn.value = mk.m;
@@ -662,8 +726,8 @@
       el('div', { class: 'field' }, [el('label', {}, [document.createTextNode('축하 한마디 (말풍선)'), mCnt]), mIn]),
       err,
       el('div', { style: 'text-align:center' }, [
-        el('button', { class: 'linkbtn', text: '✂️ 더 꾸미기', onclick: () => { if (editing) mk.from = 'edit-existing'; go('edit'); } }),
-        editing ? el('button', { class: 'linkbtn', text: '📷 사진으로 새로 만들기', onclick: () => { mk.from = 'pick'; go('start'); } }) : null
+        el('button', { class: 'linkbtn', text: '👀 다른 미니미 고르기', onclick: () => { go('gallery'); } }),
+        editing ? el('button', { class: 'linkbtn', text: '📷 사진으로 다시 찾기', onclick: () => { mk.from = 'pick'; go('start'); } }) : null
       ]));
     const submit = el('button', { class: 'btn pink', text: editing ? '저장하기' : '입장하기 🎉' });
     submit.addEventListener('click', async () => {
@@ -676,7 +740,7 @@
       err.textContent = ''; submit.disabled = true; submit.textContent = '저장 중…';
       try {
         if (!chars.has(myId)) pendingWelcome = true;
-        await store.save({ n, m, l: M.encode(mk.look) });
+        await store.save({ n, m, l: mk.code });
         sheet.classList.remove('open');
         if (editing) { const c = chars.get(myId); if (c) { centerOn(c.x, c.y - 20); say(c, m, 5); } toast('저장했어요!'); }
       } catch (e2) {
@@ -687,7 +751,7 @@
       }
     });
     foot.append(el('div', { class: 'row' }, [
-      el('button', { class: 'btn ghost', text: editing ? '닫기' : '뒤로', onclick: () => editing ? sheet.classList.remove('open') : go(mk.from === 'pick' ? 'pick' : 'edit') }),
+      el('button', { class: 'btn ghost', text: editing ? '닫기' : '뒤로', onclick: () => editing ? sheet.classList.remove('open') : go(mk.from === 'pick' ? 'pick' : 'gallery') }),
       submit
     ]));
   }
@@ -739,6 +803,7 @@
 
   /* ================= 시작 ================= */
   async function start() {
+    await Promise.race([MinimiLib.ready, new Promise(r => setTimeout(r, 8000))]);
     const fontReady = (document.fonts ? Promise.race([document.fonts.load(`12px Galmuri11`), new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).catch(() => { });
     try {
       store = await GuestStore.create(CFG, onEntries, err => { console.error(err); toast('방명록을 불러오지 못했어요. Firebase 설정·보안 규칙을 확인해 주세요.', 5000); });

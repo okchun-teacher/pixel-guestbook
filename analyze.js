@@ -221,7 +221,9 @@
       ht: '0', hk: '#d6392f', it: '0'
     };
     const debug = { templeHair, skin: toHex(skin), hair: toHex(hair), fw, fh, cx, cy, jawHair, shHair, fhHair, bridgeDark, eyeDark, length, bangs, jacket, bareArm };
-    return { look, length, bangs, unsure, debug };
+    // 미니미 목록과 비교할 특징 (팔레트에 맞추기 전 실제 색)
+    const features = { hair: toHex(hair), top: toHex(topMain), bottom: bottom ? toHex(bottom) : null, len: length, unsure, gl };
+    return { look, length, bangs, unsure, debug, features };
   }
 
   // 4개 후보 만들기 — 색은 사진에서, 머리 모양은 길이·앞머리에 따라

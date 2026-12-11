@@ -97,21 +97,10 @@
     const R = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
     const pick = a => a[Math.floor(R() * a.length)];
     const fake = [];
+    const L = global.MinimiLib;
+    const order = L.META.map(m => m.id).sort(() => R() - 0.5);
     for (let i = 0; i < 46; i++) {
-      const girl = R() < 0.5;
-      const look = {
-        a: R() < 0.12 ? 1 : 0,
-        sk: pick(M.SKIN.slice(0, 4)),
-        hs: girl ? pick(['long', 'longbang', 'bob', 'pony', 'twin', 'bun']) : pick(['short', 'mushroom', 'side', 'spiky', 'buzz', 'short']),
-        hc: R() < 0.75 ? pick(M.HAIR.slice(0, 4)) : pick(M.HAIR.slice(4, 9)),
-        gl: R() < 0.2 ? 1 : 0, ex: (R() * 3) | 0,
-        ts: pick(['mtm', 'hood', 'padding', 'padding', 'jacket', 'coat', 'shirt', girl ? 'dress' : 'mtm']),
-        tc: pick(M.CLOTH), t2: pick(['#ffffff', '#e6e6e6', '#f7e48b']),
-        bs: girl && R() < 0.4 ? 'skirt' : 'pants', bc: pick(['#2a2c31', '#3a5b8c', '#17181b', '#7f838b', '#6b4229', '#1f2a4a']),
-        sc: pick(M.SHOE), ht: R() < 0.12 ? 'grad' : R() < 0.1 ? 'beanie' : '0', hk: pick(M.CLOTH),
-        it: R() < 0.15 ? 'flower' : '0'
-      };
-      fake.push({ id: 'demo-' + i, n: fam[(R() * fam.length) | 0] + pick(given), m: pick(msgs), l: M.encode(look), t: Date.now() - (50 - i) * 60000 });
+      fake.push({ id: 'demo-' + i, n: fam[(R() * fam.length) | 0] + pick(given), m: pick(msgs), l: L.code(order[i % order.length]), t: Date.now() - (50 - i) * 60000 });
     }
     const emit = () => {
       const list = fake.filter(e => !removed.has(e.id)).concat(Object.values(saved));
@@ -136,9 +125,8 @@
       async adminSignIn() { return true; },
       // 데모: 새 손님이 들어오는 모습 흉내
       simulateArrival() {
-        const look = Object.assign({}, M.decode(pick(fake).l), { hs: pick(M.HAIR_STYLES)[0], tc: pick(M.CLOTH) });
         const id = 'demo-x' + Date.now();
-        fake.push({ id, n: fam[(R() * fam.length) | 0] + pick(given), m: pick(msgs), l: M.encode(look), t: Date.now() });
+        fake.push({ id, n: fam[(R() * fam.length) | 0] + pick(given), m: pick(msgs), l: L.code(L.random()), t: Date.now() });
         emit();
       }
     };
