@@ -87,3 +87,43 @@ def matte_native(rgba, keep=None, min_a=24, speck=40, rel=0.02):
     a[..., 3] = al
     a[al == 0, :3] = 0
     return np.clip(a, 0, 255).astype(np.uint8)
+
+def key_sheet(rgb, key, t_bg=34, t_hole=40, band=2):
+    """단색(초록 등) 배경 시트를 투명 시트로: 바깥과 이어진 배경색 + 막힌 틈의 배경색을 지우고,
+    가장자리는 배경색이 섞인 정도만큼 반투명으로, 색은 바로 안쪽 색으로 바꿔 초록 테두리를 없앰"""
+    c = rgb.astype(float); K = np.array(key, float)
+    d = np.sqrt(((c - K) ** 2).sum(2))
+    near = d < t_bg
+    lab, n = ndi.label(near, structure=np.ones((3, 3)))
+    border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    bg = np.isin(lab, list(border))
+    lab2, n2 = ndi.label((d < t_hole) & ~bg)
+    if n2:
+        sz = ndi.sum(np.ones_like(d), lab2, range(1, n2 + 1))
+        bg |= np.isin(lab2, [j + 1 for j in range(n2) if sz[j] >= 3])
+    # 초록이 섞인 작은 부분 (곱슬머리 사이 틈, 가장자리): 큰 초록 덩어리(초록 옷·민트 머리)는 제외
+    mxc, mnc = c.max(2), c.min(2); chroma = mxc - mnc
+    r_, g_, b_ = c[..., 0], c[..., 1], c[..., 2]
+    hue = np.degrees(np.arctan2(np.sqrt(3) * (g_ - b_), 2 * r_ - g_ - b_)) % 360
+    greenish = (hue > 50) & (hue < 170) & (chroma > 18) & (mxc > 70) & ~bg
+    lab3, n3 = ndi.label(greenish, structure=np.ones((3, 3)))
+    spill = np.zeros_like(greenish)
+    if n3:
+        sz = ndi.sum(greenish, lab3, range(1, n3 + 1))
+        spill = np.isin(lab3, [j + 1 for j in range(n3) if sz[j] < 300])
+    fg = ~bg
+    core = ndi.binary_erosion(fg, iterations=band) & ~spill
+    _, (iy, ix) = ndi.distance_transform_edt(~core, return_indices=True)
+    F = c[iy, ix]
+    edge = (ndi.binary_dilation(bg, iterations=band + 1) & fg) | (ndi.binary_dilation(fg, iterations=1) & bg) | spill
+    FK = F - K; CK = c - K
+    a_est = np.clip((CK * FK).sum(2) / np.maximum((FK ** 2).sum(2), 1), 0, 1)
+    alpha = np.where(fg, 1.0, 0.0)
+    alpha = np.where(edge, a_est, alpha)
+    alpha[alpha < 0.08] = 0
+    rgb2 = np.where(edge[..., None], F, c)
+    # 배경 가까이의 어두운 초록빛 윤곽선(그림 자체에 초록이 묻은 것)은 초록기를 뺌
+    r2, g2, b2 = rgb2[..., 0], rgb2[..., 1], rgb2[..., 2]
+    zone = ndi.binary_dilation(bg, iterations=6) & (alpha > 0) & (rgb2.max(2) <= 95) & (g2 > np.maximum(r2, b2) + 4)
+    rgb2[..., 1] = np.where(zone, np.maximum(r2, b2) + 2, g2)
+    return np.dstack([np.clip(rgb2, 0, 255), alpha * 255]).astype(np.uint8)

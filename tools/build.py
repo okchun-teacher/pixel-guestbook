@@ -10,7 +10,8 @@ TARGET = 180  # 기준 키(px) — 선명한 휴대폰 화면에 맞춤
 #  'white' = 흰 배경에서 직접 오려 냄 (투명 파일이 없는 시트, 흰 스티커 테두리를 떼야 하는 시트)
 sheets = [('ref1_parts_basic.png', 0.64, 150, 'a', 'white'), ('ref2_parts_full.png', 0.42, 120, 'b', 'alpha'),
           ('ref3_winter_clothes_t.png', 0.5, 100, 'c', 'alpha'), ('ref4_winter_more.png', 0.53, 12, 'd', 'alpha'),
-          ('ref5_boys_pixel.png', 0.795, 0, 'e', 'alpha'), ('ref6_boys_illust.png', 0.795, 0, 'f', 'white')]
+          ('ref5_boys_pixel.png', 0.795, 0, 'e', 'alpha'), ('ref6_boys_illust.png', 0.795, 0, 'f', 'white'),
+          ('ref7_boys_casual.png', 1.0, 0, 'g', 'alpha'), ('ref8_girls_keyed.png', 1.0, 0, 'h', 'alpha')]   # h: 초록 배경을 key_sheet로 지운 파일
 
 def skin_like(p):
     r, g, b = p[..., 0], p[..., 1], p[..., 2]
@@ -34,7 +35,7 @@ items = []
 DIAG = []
 for path, ymf, mh, tag, how in sheets:
     native = np.asarray(Image.open(path).convert('RGBA')) if how == 'alpha' else None
-    if tag == 'd' or tag in 'ef':
+    if tag in 'defgh':
         im, gb = grid_boxes(path, ymf, mh) if tag == 'd' else blob_boxes(path, ymf)
         bxs = [g[:4] for g in gb]; keeps = [g[4] for g in gb]
         if tag == 'd':   # 아래쪽 줄 왼쪽에 따로 있는 한 명 추가 (d49)
@@ -93,8 +94,8 @@ for path, ymf, mh, tag, how in sheets:
                           top=top[0] if top else None, bottom=bottom[0] if bottom else None))
 
 # 머리 길이·안경·모자 (그림을 보고 직접 붙인 값)
-TAGS_L = set("""a01 a02 b01 b03 b05 b07 b09 b11 b13 b15 b17 b19 c02 c04 c06 c08 c10 c11 c13 c15 c17 c19 c22 c24 c26 c28 c30 d01 d02 d03 d05 d06 d07 d08 d09 d10 d11 d12 d13 d14 d15 d16 d17 d18 d19 d21 d23 d24 d25 d27 d28 d30 d31 d33 d36 d37 d38 d39 d43 d46 d47 d48""".split())
-TAGS_M = set("""a03 d29 d34 d40 d42""".split()); TAGS_GL = ['b12', 'e06', 'f06']; TAGS_HAT = ['b11', 'b14', 'c02', 'c08', 'c11', 'c14', 'c19', 'c23', 'c24', 'd11', 'd25', 'd40', 'd42', 'd46', 'd47', 'e05', 'e07', 'e08', 'f05', 'f07', 'f08']
+TAGS_L = set("""a01 a02 b01 b03 b05 b07 b09 b11 b13 b15 b17 b19 c02 c04 c06 c08 c10 c11 c13 c15 c17 c19 c22 c24 c26 c28 c30 d01 d02 d03 d05 d06 d07 d08 d09 d10 d11 d12 d13 d14 d15 d16 d17 d18 d19 d21 d23 d24 d25 d27 d28 d30 d31 d33 d36 d37 d38 d39 d43 d46 d47 d48 h03 h06 h07 h08 h10 h11 h12""".split())
+TAGS_M = set("""a03 d29 d34 d40 d42 g04 h01 h02 h04 h09""".split()); TAGS_GL = ['b12', 'e06', 'f06', 'g02', 'h04']; TAGS_HAT = ['b11', 'b14', 'c02', 'c08', 'c11', 'c14', 'c19', 'c23', 'c24', 'd11', 'd25', 'd40', 'd42', 'd46', 'd47', 'e05', 'e07', 'e08', 'f05', 'f07', 'f08', 'g01', 'g07', 'h01', 'h05', 'h12']
 for it in items:
     i = it['id']; it['len'] = 'L' if i in TAGS_L else 'M' if i in TAGS_M else 'S'
     it['gl'] = 1 if i in TAGS_GL else 0; it['hat'] = 1 if i in TAGS_HAT else 0; it.pop('long', None)
