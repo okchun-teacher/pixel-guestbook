@@ -29,7 +29,10 @@
   // 3) 성적인 말
   const SEXUAL = ['섹스', 'ㅅㅅ하', '야동', '자위', '딸딸이', '꼴려', '꼴림', '앙기모띠', '기모띠', 'sex', 'porn'];
   // 4) 초등학생 유행어 중 졸업식에 어울리지 않는 말 (선생님이 알려 주신 말)
-  const SLANG = ['줴제이야'];
+  const SLANG = ['줴제이야', '줴줴이야', '줴'];   // '줴'는 보통 말에 거의 안 쓰여서 글자 자체를 막음 (줴줴·줴제 등 변형까지)
+  // 한 글자만 따로 쓰면 안 되는 말 (단어 안에서는 괜찮음: 엄마·엄청 OK, '엄' 혼자는 X)
+  const SOLO = ['엄'];
+  const SOLO_OK_NEXT = { '엄': ['마', '빠', '청', '격', '지', '숙', '살', '두', '선'] };   // "엄 마"처럼 띄어 써도 단어가 되는 경우
 
   // 금지어가 들어 있어도 괜찮은 보통 말
   const ALLOW = ['시발점', '시발역', '시발택시', '새끼손가락', '새끼발가락', '새끼줄', '한남동', '한남대교', '한남역', '시바견', '씨바이크',
@@ -62,8 +65,24 @@
     return { raw: t, words: merged, joined: merged.join('') };
   }
 
+  function soloHit(f) {
+    // 기호·자음·모음을 뺀 토막이 그 한 글자(반복 포함)뿐이면 막음: "엄", "엄!!", "엄ㅋㅋ", "엄엄엄"
+    const toks = f.raw.replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+    for (let i = 0; i < toks.length; i++) {
+      const core = toks[i].replace(/[ㄱ-ㅎㅏ-ㅣ]/g, '');
+      for (const w of SOLO) {
+        if (!core || !new RegExp('^(' + w + ')+$').test(core)) continue;
+        const next = (toks[i + 1] || '').charAt(0);
+        if (core === w && (SOLO_OK_NEXT[w] || []).includes(next)) continue;
+        return w;
+      }
+    }
+    return null;
+  }
+
   function check(s) {
     const f = forms(s);
+    const solo = soloHit(f); if (solo) return { bad: true, word: solo };
     for (const re of RAW_PATTERNS) if (re.test(f.raw)) return { bad: true, word: '숫자 욕' };
     for (const w of WORDS) {
       if (f.words.some(x => x.includes(w))) return { bad: true, word: w };

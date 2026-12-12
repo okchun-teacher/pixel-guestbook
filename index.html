@@ -38,7 +38,11 @@
   .row > .btn { flex: 1; }
 
   /* 아래 버튼들 */
-  #bottom { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 16px); display: flex; justify-content: center; pointer-events: none; z-index: 5; }
+  #bottom { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 16px); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 5; }
+  #cheer { background: #fff; color: var(--ink); border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink); border-radius: 14px; padding: 8px 14px; font-size: 14px; position: relative; animation: cheer 2.4s ease-in-out infinite; }
+  #cheer::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
+  @keyframes cheer { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  input.bad { border-color: var(--red) !important; background: #3a1f24 !important; }
   #makeBtn { pointer-events: auto; font-size: 17px; padding: 14px 22px; }
   #fab { position: fixed; right: 14px; bottom: calc(var(--safe-b) + 16px); width: 58px; height: 58px; border-radius: 50%; font-size: 26px; padding: 0; z-index: 6; background: #f3f1ea; }
   #menu { position: fixed; right: 14px; bottom: calc(var(--safe-b) + 88px); display: none; flex-direction: column; gap: 10px; align-items: flex-end; z-index: 6; }
@@ -156,7 +160,7 @@
   <div class="chip" id="count">👥 <b>0</b>명</div>
 </div>
 
-<div id="bottom"><button class="btn pink" id="makeBtn">🎨 내 미니미 만들기</button></div>
+<div id="bottom"><div id="cheer">🎓 졸업을 응원하는 한마디를 남겨 주세요!</div><button class="btn pink" id="makeBtn">🎨 내 미니미 만들기</button></div>
 <div id="scrim"></div>
 <div id="menu">
   <button class="btn" data-act="make">🎨 <span id="menuMakeLabel">미니미 만들기</span></button>
@@ -191,13 +195,13 @@
 <input type="file" id="file" accept="image/*" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="config.js?v=12"></script>
-<script src="filter.js?v=12"></script>
-<script src="minimi.js?v=12"></script>
-<script src="analyze.js?v=12"></script>
-<script src="world.js?v=12"></script>
-<script src="lib.js?v=12"></script>
-<script src="store.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="config.js?v=13"></script>
+<script src="filter.js?v=13"></script>
+<script src="minimi.js?v=13"></script>
+<script src="analyze.js?v=13"></script>
+<script src="world.js?v=13"></script>
+<script src="lib.js?v=13"></script>
+<script src="store.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

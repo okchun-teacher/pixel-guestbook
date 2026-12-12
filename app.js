@@ -576,7 +576,7 @@
   }
 
   function stepStart() {
-    head('내 미니미 만들기', '추억의 미니홈피 감성 도트 캐릭터로 방명록을 남겨요');
+    head('내 미니미 만들기', '미니미를 만들고 졸업 응원 한마디를 남겨 주세요!');
     body.append(el('div', { class: 'bigchoice' }, [
       el('button', { class: 'btn', onclick: () => $('#file').click() }, [
         el('span', { class: 'ico', text: '📷' }),
@@ -776,10 +776,10 @@
 
   function stepName() {
     const editing = mk.from === 'edit-existing';
-    head(editing ? '내 미니미 고치기' : '📝 이름과 한마디', '캐릭터 이름과 말풍선에 들어갈 축하 한마디를 적어 주세요');
+    head(editing ? '내 미니미 고치기' : '📝 이름과 응원 한마디', '말풍선에 들어갈 졸업 응원 한마디를 적어 주세요');
     const pv = el('div', { id: 'preview' }); pv.append(anyPreview(mk.code, 1.1));
     const nIn = el('input', { maxlength: String(CFG.maxName * 2), placeholder: '예) 김민준', autocomplete: 'off', enterkeyhint: 'next' });
-    const mIn = el('input', { maxlength: String(CFG.maxMessage * 2), placeholder: '예) 졸업 축하해! 꽃길만 걷자', autocomplete: 'off', enterkeyhint: 'done' });
+    const mIn = el('input', { maxlength: String(CFG.maxMessage * 2), placeholder: '예) 졸업 축하해! 중학교 가서도 화이팅', autocomplete: 'off', enterkeyhint: 'done' });
     nIn.value = mk.n; mIn.value = mk.m;
     const nCnt = el('span'), mCnt = el('span');
     const err = el('div', { class: 'err' });
@@ -788,22 +788,31 @@
       nCnt.textContent = `${len(nIn.value.trim())}/${CFG.maxName}`; mCnt.textContent = `${len(mIn.value.trim())}/${CFG.maxMessage}`;
       nCnt.style.color = len(nIn.value.trim()) > CFG.maxName ? 'var(--red)' : ''; mCnt.style.color = len(mIn.value.trim()) > CFG.maxMessage ? 'var(--red)' : '';
     };
-    nIn.addEventListener('input', upd); mIn.addEventListener('input', upd); upd();
+    // 적는 동안 바로 확인: 금지어가 있으면 칸이 빨개지고 고운 말 안내가 뜸 (미리 경고 문구는 두지 않음)
+    const live = () => {
+      const bn = isBad(nIn.value), bm = isBad(mIn.value);
+      nIn.classList.toggle('bad', bn); mIn.classList.toggle('bad', bm);
+      if (bn || bm) err.textContent = '고운 말로 다시 써 볼까요? 🙂';
+      else if (err.textContent === '고운 말로 다시 써 볼까요? 🙂') err.textContent = '';
+      submit.disabled = bn || bm;
+    };
+    nIn.addEventListener('input', () => { upd(); live(); }); mIn.addEventListener('input', () => { upd(); live(); }); upd();
     nIn.addEventListener('keydown', e => { if (e.key === 'Enter') mIn.focus(); });
     body.append(pv,
       el('div', { class: 'field' }, [el('label', {}, [document.createTextNode('캐릭터 이름'), nCnt]), nIn]),
-      el('div', { class: 'field' }, [el('label', {}, [document.createTextNode('축하 한마디 (말풍선)'), mCnt]), mIn]),
+      el('div', { class: 'field' }, [el('label', {}, [document.createTextNode('졸업 응원 한마디 (말풍선)'), mCnt]), mIn]),
       err,
       el('div', { style: 'text-align:center' }, [
         el('button', { class: 'linkbtn', text: '👀 다른 미니미 고르기', onclick: () => { go('gallery'); } }),
         editing ? el('button', { class: 'linkbtn', text: '📷 사진으로 다시 찾기', onclick: () => { mk.from = 'pick'; go('start'); } }) : null
       ]));
     const submit = el('button', { class: 'btn pink', text: editing ? '저장하기' : '입장하기 🎉' });
+    live();
     submit.addEventListener('click', async () => {
       const n = nIn.value.trim(), m = mIn.value.trim().replace(/\s+/g, ' ');
       if (!n) { err.textContent = '이름을 적어 주세요.'; return; }
       if (len(n) > CFG.maxName) { err.textContent = `이름은 ${CFG.maxName}글자까지 쓸 수 있어요.`; return; }
-      if (!m) { err.textContent = '축하 한마디를 적어 주세요.'; return; }
+      if (!m) { err.textContent = '졸업 응원 한마디를 적어 주세요.'; return; }
       if (len(m) > CFG.maxMessage) { err.textContent = `한마디는 ${CFG.maxMessage}글자까지 쓸 수 있어요.`; return; }
       if (isBad(n) || isBad(m)) { err.textContent = '고운 말로 다시 써 볼까요? 🙂'; return; }
       err.textContent = ''; submit.disabled = true; submit.textContent = '저장 중…';
