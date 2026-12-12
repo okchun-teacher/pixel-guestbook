@@ -11,6 +11,9 @@ window.GUESTBOOK_CONFIG = {
   maxName: 8,
   maxMessage: 30,
 
+  // 더 막고 싶은 말 (기본 금지어 목록은 filter.js 에 있어요). 예: ['나쁜말', '유행어']
+  bannedWords: [],
+
   // 관리자(삭제 권한) 구글 계정 — firestore.rules 에도 똑같이 적어 주세요
   adminEmails: ['0904hae@gmail.com'],
 

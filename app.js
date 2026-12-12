@@ -442,6 +442,7 @@
       const c = hit(x, y);
       if (c) {   // 캐릭터를 누르면 폴짝 뛰며 한마디
         say(c, c.m, 5.5); c.jumpAt = now();
+        if (store && store.isAdmin()) openAdminCard(c);   // 관리자: 바로 지울 수 있는 카드
         if (c.mode === 'walk') { c.mode = 'idle'; c.wait = 3; }
       } else {   // 빈 곳을 누르면 내 미니미가 그쪽으로 걸어감
         const me = myId && chars.get(myId);
@@ -473,6 +474,8 @@
     $('#menuFind').style.display = hasMine ? '' : 'none';
     const admin = store && store.isAdmin();
     $('#menuScreen').style.display = (admin || WANT_ADMIN) ? '' : 'none';
+    $('#adminBadge').style.display = admin ? 'block' : 'none';
+    $('#listTools').style.display = admin ? 'flex' : 'none';
     $('#menuAdmin').style.display = (store && store.mode === 'firebase' && WANT_ADMIN && !admin) ? '' : 'none';
   }
   const menu = $('#menu'), scrim = $('#scrim');
@@ -491,7 +494,7 @@
     else if (act === 'findme') { const c = chars.get(myId); if (c) { centerOn(c.x, c.y - 20); say(c, c.m, 5); } }
     else if (act === 'screen') { location.hash = 'screen'; location.reload(); }
     else if (act === 'admin') {
-      try { const ok = await store.adminSignIn(); toast(ok ? '관리자로 로그인했어요. 목록에서 지울 수 있어요.' : '이 계정은 관리자 목록에 없어요.'); }
+      try { const ok = await store.adminSignIn(); toast(ok ? '관리자로 로그인했어요. 캐릭터를 누르거나 목록에서 지울 수 있어요.' : '이 계정은 관리자 목록에 없어요.', 4000); }
       catch (err) { toast('로그인하지 못했어요: ' + (err && err.code || err)); }
       refreshUI();
     }
@@ -769,8 +772,7 @@
     ]));
   }
 
-  const BAD = ['씨발', '시발', 'ㅅㅂ', 'ㅆㅂ', '씨빨', '병신', 'ㅂㅅ', '개새', '새끼', '존나', 'ㅈㄴ', '지랄', 'ㅈㄹ', '닥쳐', '꺼져', '미친놈', '미친년', '좆', '엿먹', 'fuck', 'shit', 'bitch'];
-  const isBad = s => { const t = String(s).toLowerCase().replace(/[^0-9a-z가-힣ㄱ-ㅎㅏ-ㅣ]/g, ''); return BAD.some(w => t.includes(w)); };
+  const isBad = s => window.WordFilter ? WordFilter.isBad(s) : false;
 
   function stepName() {
     const editing = mk.from === 'edit-existing';
@@ -823,14 +825,41 @@
     ]));
   }
 
+  /* ================= 관리자: 캐릭터를 눌러 바로 지우기 ================= */
+  const aCard = $('#adminCard'), aKill = aCard.querySelector('.kill');
+  let aTarget = null, aTimer = 0;
+  function openAdminCard(c) {
+    aTarget = c.id; aKill.classList.remove('armed'); aKill.textContent = '🗑 이 글 지우기';
+    const who = aCard.querySelector('.who'); who.textContent = c.n;
+    if (isBad(c.n) || isBad(c.m)) who.append(el('span', { class: 'warn', text: '⚠ 금지어' }));
+    aCard.querySelector('.msg').textContent = '“' + c.m + '”';
+    aCard.classList.add('on');
+  }
+  const closeAdminCard = () => { aCard.classList.remove('on'); aTarget = null; };
+  aCard.querySelector('.close').addEventListener('click', closeAdminCard);
+  aKill.addEventListener('click', async () => {
+    if (!aTarget) return;
+    if (!aKill.classList.contains('armed')) {   // 두 번 눌러야 지워짐 (실수 방지)
+      aKill.classList.add('armed'); aKill.textContent = '정말 지울까요? 한 번 더!';
+      clearTimeout(aTimer); aTimer = setTimeout(() => { aKill.classList.remove('armed'); aKill.textContent = '🗑 이 글 지우기'; }, 3500);
+      return;
+    }
+    const c = chars.get(aTarget), name = c ? c.n : '';
+    try { await store.remove(aTarget); toast(`'${name}' 님의 방명록을 지웠어요.`); closeAdminCard(); }
+    catch (e) { toast('지우지 못했어요: ' + (e && e.code || e)); }
+  });
+
   /* ================= 방명록 목록 ================= */
+  let onlySus = false;
+  $('#onlySus').addEventListener('click', ev => { onlySus = !onlySus; ev.currentTarget.classList.toggle('on', onlySus); renderList(); });
   function openList() { $('#search').value = ''; renderList(); $('#listSheet').classList.add('open'); }
   $('#search').addEventListener('input', renderList);
   function renderList() {
     const q = $('#search').value.trim();
     const box = $('#listItems'); box.innerHTML = '';
     const admin = store && store.isAdmin();
-    const list = [...chars.values()].filter(c => !q || c.n.includes(q)).reverse();
+    const sus = c => isBad(c.n) || isBad(c.m);
+    const list = [...chars.values()].filter(c => (!q || c.n.includes(q)) && (!(admin && onlySus) || sus(c))).reverse();
     $('#listSub').textContent = `지금까지 ${chars.size}명이 남겼어요`;
     if (!list.length) box.append(el('div', { class: 'note', text: q ? '찾는 이름이 없어요.' : '아직 아무도 없어요. 첫 번째 주인공이 되어 주세요!' }));
     for (const c of list.slice(0, 500)) {
@@ -839,7 +868,9 @@
       const H2 = sp.lib ? 66 * (sp.h * sp.u) / 64 : 66, W2 = H2 * sp.w / sp.h;
       cnv.width = Math.round(W2 * r); cnv.height = Math.round(H2 * r); cnv.style.width = W2 + 'px'; cnv.style.height = H2 + 'px';
       const g2 = cnv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(sp.frames[0], 0, 0, cnv.width, cnv.height);
-      const item = el('div', { class: 'item' }, [cnv, el('div', { class: 't' }, [el('div', { class: 'n', text: c.n + (c.id === myId ? ' (나)' : '') }), el('div', { class: 'm', text: '“' + c.m + '”' })])]);
+      const nameRow = el('div', { class: 'n', text: c.n + (c.id === myId ? ' (나)' : '') });
+      if (admin && sus(c)) nameRow.append(el('span', { class: 'warn', text: '⚠ 금지어' }));
+      const item = el('div', { class: 'item' }, [cnv, el('div', { class: 't' }, [nameRow, el('div', { class: 'm', text: '“' + c.m + '”' })])]);
       item.addEventListener('click', () => { $('#listSheet').classList.remove('open'); centerOn(c.x, c.y - 20); say(c, c.m, 6); });
       if (admin) {
         item.append(el('button', {
@@ -882,7 +913,7 @@
       store = await GuestStore.create({}, onEntries);
     }
     myId = store.myId();
-    if (store.mode === 'demo') $('#demoBadge').style.display = '';
+    if (store.mode === 'demo') $('#demoBadge').style.display = 'block';
     await fontReady;
     for (const c of chars.values()) c.label = null;
     refreshUI();

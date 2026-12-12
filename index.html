@@ -118,6 +118,16 @@
   #listBody .item .t { flex: 1; min-width: 0; }
   #listBody .item .n { font-size: 15px; }
   #listBody .item .m { color: #d6d4dd; font-size: 13.5px; margin-top: 4px; word-break: break-all; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', var(--pix); }
+  #adminBadge { background: #c2364a; color: #fff; display: none; }
+  #adminCard { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translate(-50%, 160%); transition: transform .22s; z-index: 30;
+    width: min(92vw, 420px); background: rgba(27,27,34,.96); border: 2px solid var(--ink); box-shadow: 0 4px 0 var(--ink); border-radius: 16px; padding: 12px 14px; color: #fff; }
+  #adminCard.on { transform: translate(-50%, 0); }
+  #adminCard .who { font-size: 15px; font-weight: bold; } #adminCard .msg { font-size: 13px; opacity: .9; margin: 4px 0 10px; word-break: break-all; }
+  #adminCard .warn, #listBody .warn { display: inline-block; background: #ffcf4a; color: #231816; border-radius: 6px; padding: 1px 6px; font-size: 11px; margin-left: 6px; }
+  #adminCard .row { display: flex; gap: 8px; } #adminCard button { flex: 1; border: 0; border-radius: 10px; padding: 10px; font: inherit; font-size: 14px; cursor: pointer; }
+  #adminCard .kill { background: #c2364a; color: #fff; } #adminCard .kill.armed { background: #ff5a6e; } #adminCard .close { background: #3a3a46; color: #fff; }
+  #listTools { display: none; gap: 6px; margin: 0 0 8px; } #listTools button { border: 2px solid var(--ink); border-radius: 10px; background: #3a3a46; color: #fff; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  #listTools button.on { background: #ffcf4a; color: #231816; }
   #listBody .item .del { flex: none; border: 0; background: #4a2a2e; color: #ffb3b3; border-radius: 10px; padding: 8px 10px; cursor: pointer; font-size: 13px; }
   #search { width: 100%; font-size: 15px; padding: 11px 13px; border-radius: 12px; border: 2px solid #3a3a46; background: #23232b; color: var(--txt); margin-bottom: 12px; outline: none; }
 
@@ -142,6 +152,7 @@
 <div id="topbar">
   <div class="chip" id="title">🎓 픽셀 졸업 방명록</div>
   <div class="chip" id="demoBadge">데모</div>
+  <div class="chip" id="adminBadge">🔑 관리자</div>
   <div class="chip" id="count">👥 <b>0</b>명</div>
 </div>
 
@@ -157,6 +168,7 @@
 <button class="btn" id="fab" aria-label="메뉴">☰</button>
 
 <div id="qrPanel"><canvas id="qr"></canvas><div>QR을 찍고<br>내 미니미를 만들어 보세요!</div></div>
+<div id="adminCard"><div class="who"></div><div class="msg"></div><div class="row"><button class="kill">🗑 이 글 지우기</button><button class="close">닫기</button></div></div>
 <div id="toast"></div>
 
 <!-- 만들기 -->
@@ -172,19 +184,20 @@
 <div class="sheet" id="listSheet">
   <div class="card" style="height:88dvh">
     <header><h2>📖 방명록 목록</h2><p id="listSub"></p><button class="x" data-close>✕</button></header>
-    <div class="body" id="listBody"><input id="search" placeholder="이름으로 찾기" autocomplete="off"><div id="listItems"></div></div>
+    <div class="body" id="listBody"><input id="search" placeholder="이름으로 찾기" autocomplete="off"><div id="listTools"><button id="onlySus">⚠ 금지어 의심 글만</button></div><div id="listItems"></div></div>
   </div>
 </div>
 
 <input type="file" id="file" accept="image/*" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="config.js?v=11"></script>
-<script src="minimi.js?v=11"></script>
-<script src="analyze.js?v=11"></script>
-<script src="world.js?v=11"></script>
-<script src="lib.js?v=11"></script>
-<script src="store.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="config.js?v=12"></script>
+<script src="filter.js?v=12"></script>
+<script src="minimi.js?v=12"></script>
+<script src="analyze.js?v=12"></script>
+<script src="world.js?v=12"></script>
+<script src="lib.js?v=12"></script>
+<script src="store.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
