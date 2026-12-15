@@ -118,7 +118,9 @@
   .linkbtn { background: none; border: 0; color: var(--yellow); font-size: 14px; text-decoration: underline; cursor: pointer; padding: 6px; }
 
   #listBody .item { display: flex; gap: 12px; align-items: center; background: #23232b; border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; cursor: pointer; }
-  #listBody .item canvas { image-rendering: pixelated; flex: none; background: #fff; border-radius: 10px; border: 2px solid var(--ink); }
+  #listBody .item .thumb { flex: none; width: 64px; height: 76px; display: flex; align-items: flex-end; justify-content: center; background: #fff; border-radius: 10px; border: 2px solid var(--ink); overflow: hidden; padding-bottom: 4px; box-sizing: border-box; }
+  #listBody .item canvas { flex: none; }
+  body.menu-open #cheer { visibility: hidden; }
   #listBody .item .t { flex: 1; min-width: 0; }
   #listBody .item .n { font-size: 15px; }
   #listBody .item .m { color: #d6d4dd; font-size: 13.5px; margin-top: 4px; word-break: break-all; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', var(--pix); }
@@ -195,13 +197,13 @@
 <input type="file" id="file" accept="image/*" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="config.js?v=13"></script>
-<script src="filter.js?v=13"></script>
-<script src="minimi.js?v=13"></script>
-<script src="analyze.js?v=13"></script>
-<script src="world.js?v=13"></script>
-<script src="lib.js?v=13"></script>
-<script src="store.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="filter.js?v=14"></script>
+<script src="minimi.js?v=14"></script>
+<script src="analyze.js?v=14"></script>
+<script src="world.js?v=14"></script>
+<script src="lib.js?v=14"></script>
+<script src="store.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

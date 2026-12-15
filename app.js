@@ -252,25 +252,45 @@
 
   /* ================= 그리기 ================= */
   function labelFor(c, px) {
-    if (c.label && c.labelPx === px) return c.label;
+    if (c.label && c.labelPx === px && c.labelMine === (c.id === myId)) return c.label;
     const cvs = document.createElement('canvas'), g = cvs.getContext('2d');
+    const mine = c.id === myId;
     g.font = `${px}px ${FONT}`;
-    const w = Math.ceil(g.measureText(c.n).width) + px, h = Math.ceil(px * 1.5);
-    cvs.width = w; cvs.height = h;
+    const tw = Math.ceil(g.measureText(c.n).width), padX = Math.round(px * 0.45), h = Math.round(px * 1.45), b = Math.max(1, Math.round(px / 11));
+    const w = tw + padX * 2;
+    cvs.width = w; cvs.height = h + b;
+    // 이름표: 모서리를 계단처럼 깎은 작은 판 (글자에 굵은 테두리를 두르지 않아 또렷함)
+    const plate = (col, y0) => { g.fillStyle = col; g.fillRect(b, y0, w - b * 2, h); g.fillRect(0, y0 + b, w, h - b * 2); };
+    plate('rgba(20,14,12,.55)', b);                       // 아래로 1칸 그림자
+    plate(mine ? '#ffd54a' : 'rgba(35,24,22,.82)', 0);
     g.font = `${px}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineJoin = 'round'; g.lineWidth = Math.max(2, px * 0.3); g.strokeStyle = '#231816';
-    g.strokeText(c.n, w / 2, h / 2);
-    g.fillStyle = c.id === myId ? '#ffe46b' : '#ffffff'; g.fillText(c.n, w / 2, h / 2);
-    c.label = cvs; c.labelPx = px; return cvs;
+    g.fillStyle = mine ? '#231816' : '#ffffff'; g.fillText(c.n, w / 2, h / 2 + b * 0.5);
+    c.label = cvs; c.labelPx = px; c.labelMine = mine; return cvs;
   }
   function wrap(g, text, maxW) {
-    const lines = []; let cur = '';
-    for (const ch of Array.from(text)) {
-      if (g.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch.trim() ? ch : ''; }
-      else cur += ch;
+    // 띄어쓰기 단위로 줄을 바꾸고(낱말 가운데서 끊지 않음), 줄 길이를 고르게 맞춤
+    const greedy = mw => {
+      const lines = []; let cur = '';
+      for (const word of text.split(/\s+/).filter(Boolean)) {
+        const t = cur ? cur + ' ' + word : word;
+        if (g.measureText(t).width <= mw || !cur) {
+          if (!cur && g.measureText(word).width > mw) {   // 한 낱말이 너무 길면 그때만 글자 단위로
+            let part = '';
+            for (const ch of Array.from(word)) { if (g.measureText(part + ch).width > mw && part) { lines.push(part); part = ch; } else part += ch; }
+            cur = part;
+          } else cur = t;
+        } else { lines.push(cur); cur = word; }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+    let best = greedy(maxW);
+    if (best.length > 1) {   // 같은 줄 수를 유지하는 가장 좁은 폭 → 위아래 줄 길이가 비슷해짐
+      let lo = maxW * 0.45, hi = maxW;
+      for (let i = 0; i < 10; i++) { const mid = (lo + hi) / 2; if (greedy(mid).length <= best.length) hi = mid; else lo = mid; }
+      best = greedy(hi);
     }
-    if (cur) lines.push(cur);
-    return lines.slice(0, 4);
+    return best.slice(0, 4);
   }
   function drawBubble(text, cx, bottom, fpx) {
     ctx.font = `${fpx}px ${FONT}`;
@@ -302,8 +322,11 @@
     // 캐릭터
     const list = [...chars.values()].sort((a, b) => a.y - b.y);
     const spriteCss = 44 * Z / dpr;
-    const lpx = Math.round(clamp(spriteCss * 0.23, 9, 15) * dpr);
-    const bpx = Math.round(clamp(spriteCss * 0.27, 11, 17) * dpr);
+    // 도트 글꼴(Galmuri11)은 11px의 정수 배일 때 가장 또렷해서 11의 배수로만 키움
+    const px11 = css => 11 * Math.max(1, Math.round(css * dpr / 11));
+    const lpx = px11(SCREEN ? 22 : clamp(spriteCss * 0.23, 11, 15));
+    const bpx = px11(SCREEN ? 22 : clamp(spriteCss * 0.27, 11, 17));
+    const labels = [];
     const t = now();
     const bubbles = [];
     let mine = null;
@@ -319,13 +342,15 @@
         if (c.jumpAt) { const p = (t - c.jumpAt) / 520; if (p < 1) lift += Math.sin(Math.PI * p) * 26; else c.jumpAt = 0; }
         tilt = walking ? Math.sin(ph) * 0.07 : 0;
       }
-      const dx = Math.round((c.x - sp.w * u / 2 - camX) * Z), dy = Math.round((c.y - (sp.foot + lift) * u - camY) * Z);
-      const w = Math.round(sp.w * u * Z), h = Math.round(sp.h * u * Z);
+      const su = u * (SCREEN ? 1.6 : 1);   // 큰 화면에서는 멀리서도 보이게 미니미를 조금 크게
+      const dx = Math.round((c.x - sp.w * su / 2 - camX) * Z), dy = Math.round((c.y - (sp.foot + lift) * su - camY) * Z);
+      const w = Math.round(sp.w * su * Z), h = Math.round(sp.h * su * Z);
       if (dx > CW || dy > CH + lpx * 2 || dx + w < 0 || dy + h < -bpx * 4) continue;
       const footY = Math.round((c.y - camY) * Z);
       // 발밑 그림자
-      ctx.fillStyle = 'rgba(30,40,20,.22)';
-      ctx.beginPath(); ctx.ellipse(dx + w / 2, footY - 1, w * 0.3, Math.max(2, w * 0.08), 0, 0, Math.PI * 2); ctx.fill();
+      const sh = lift > 3 ? 0.7 : 1;   // 뛰어오르면 그림자가 작아짐
+      ctx.fillStyle = 'rgba(28,30,24,.34)';
+      ctx.beginPath(); ctx.ellipse(dx + w / 2, footY - 1, w * 0.3 * sh, Math.max(2, w * 0.085 * sh), 0, 0, Math.PI * 2); ctx.fill();
       if (sp.lib) {
         if (c.tx < c.x - 0.5 && walking) c.face = -1; else if (c.tx > c.x + 0.5 && walking) c.face = 1;
         ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
@@ -333,11 +358,20 @@
         ctx.drawImage(c.face === -1 ? sp.flip : sp.frames[0], -w / 2, -h, w, h);
         ctx.restore(); ctx.imageSmoothingEnabled = false;
       } else ctx.drawImage(sp.frames[f], dx, dy, w, h);
-      const lb = labelFor(c, lpx);
-      ctx.drawImage(lb, Math.round(dx + w / 2 - lb.width / 2), Math.round((c.y - camY) * Z + dpr));
+      labels.push([c, Math.round(dx + w / 2), footY]);   // 이름표는 모든 캐릭터를 그린 뒤에 (앞 친구에게 가려지지 않게)
       if (c.bubble) { if (t > c.bubble.until) c.bubble = null; else bubbles.push([c, dx + w / 2, dy]); }
       if (c.id === myId) mine = [dx + w / 2, dy];
     }
+    // 이름표: 앞쪽(아래) 친구부터 놓고, 이미 놓인 이름표와 겹치면 생략 (말하는 친구·내 캐릭터는 항상 표시)
+    labels.sort((p, q) => (q[0].id === myId) - (p[0].id === myId) || (!!q[0].bubble) - (!!p[0].bubble) || q[2] - p[2]);
+    const placed = [], drawn = [];
+    for (const [c, cx, fy] of labels) {
+      const lb = labelFor(c, lpx), x = Math.round(cx - lb.width / 2), y = fy + Math.round(dpr * 2);
+      const must = c.id === myId || c.bubble;
+      if (!must && placed.some(r => x < r[2] && x + lb.width > r[0] && y < r[3] && y + lb.height > r[1])) continue;
+      placed.push([x - dpr, y - dpr, x + lb.width + dpr, y + lb.height + dpr]); drawn.push([lb, x, y]);
+    }
+    for (let i = drawn.length - 1; i >= 0; i--) ctx.drawImage(drawn[i][0], drawn[i][1], drawn[i][2]);
     // 내 캐릭터 표시 화살표
     if (mine && !(chars.get(myId) || {}).bubble) {
       const s = Math.max(2, Math.round(Z * 0.75)), bob = Math.round(Math.sin(t / 220) * 2 * s / 2);
@@ -479,10 +513,11 @@
     $('#menuAdmin').style.display = (store && store.mode === 'firebase' && WANT_ADMIN && !admin) ? '' : 'none';
   }
   const menu = $('#menu'), scrim = $('#scrim');
-  const closeMenu = () => { menu.classList.remove('open'); scrim.classList.remove('open'); $('#fab').textContent = '☰'; };
+  const closeMenu = () => { menu.classList.remove('open'); scrim.classList.remove('open'); $('#fab').textContent = '☰'; document.body.classList.remove('menu-open'); };
   $('#fab').addEventListener('click', () => {
     const open = !menu.classList.contains('open');
     menu.classList.toggle('open', open); scrim.classList.toggle('open', open); $('#fab').textContent = open ? '✕' : '☰';
+    document.body.classList.toggle('menu-open', open);
   });
   scrim.addEventListener('click', closeMenu);
   menu.addEventListener('click', async e => {
@@ -874,12 +909,13 @@
     for (const c of list.slice(0, 500)) {
       const cnv = document.createElement('canvas');
       const sp = c.sp, r = Math.min(3, window.devicePixelRatio || 1);
-      const H2 = sp.lib ? 66 * (sp.h * sp.u) / 64 : 66, W2 = H2 * sp.w / sp.h;
+      let H2 = sp.lib ? 66 * (sp.h * sp.u) / 64 : 66, W2 = H2 * sp.w / sp.h;
+      const fit = Math.min(1, 58 / W2, 68 / H2); H2 *= fit; W2 *= fit;   // 칸 크기를 똑같이 맞춰 글자 줄이 가지런하게
       cnv.width = Math.round(W2 * r); cnv.height = Math.round(H2 * r); cnv.style.width = W2 + 'px'; cnv.style.height = H2 + 'px';
       const g2 = cnv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(sp.frames[0], 0, 0, cnv.width, cnv.height);
       const nameRow = el('div', { class: 'n', text: c.n + (c.id === myId ? ' (나)' : '') });
       if (admin && sus(c)) nameRow.append(el('span', { class: 'warn', text: '⚠ 금지어' }));
-      const item = el('div', { class: 'item' }, [cnv, el('div', { class: 't' }, [nameRow, el('div', { class: 'm', text: '“' + c.m + '”' })])]);
+      const item = el('div', { class: 'item' }, [el('div', { class: 'thumb' }, [cnv]), el('div', { class: 't' }, [nameRow, el('div', { class: 'm', text: '“' + c.m + '”' })])]);
       item.addEventListener('click', () => { $('#listSheet').classList.remove('open'); centerOn(c.x, c.y - 20); say(c, c.m, 6); });
       if (admin) {
         item.append(el('button', {
