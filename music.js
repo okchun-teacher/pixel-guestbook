@@ -26,7 +26,7 @@
   function showTap(on) { board().classList.toggle('blocked', !!on); }
 
   // 제목에서 [가사/Lyrics], (Official MV) 같은 꼬리를 떼어 짧게
-  const tidy = t => String(t || '').replace(/[\[(【][^\])】]*(lyrics|가사|official|mv|audio|video|music)[^\])】]*[\])】]/ig, '').replace(/^✨[^:]*:\s*/, '').replace(/\s{2,}/g, ' ').trim();
+  const tidy = t => String(t || '').replace(/[\[(【][^\])】]*(lyrics|가사|official|mv|audio|video|music)[^\])】]*[\])】]/ig, '').replace(/^✨[^:]*:\s*/, '').replace(/\s+(official\s+)?(mv|m\/v|audio|music video|lyrics?)\s*$/i, '').replace(/\s{2,}/g, ' ').trim();
 
   async function mount(where, { autoplay }) {
     if (!LIST) return;
