@@ -145,6 +145,28 @@
   body.screen #bottom, body.screen #fab, body.screen #menu { display: none !important; }
   #qrPanel { display: none; position: fixed; right: 18px; bottom: 18px; z-index: 6; background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 18px; padding: 14px; text-align: center; box-shadow: 0 5px 0 var(--ink); }
   body.screen #qrPanel { display: block; }
+  /* ===== 식전 노래: 초록 게시판 ===== */
+  #musicBoard { --wood: #8a5a32; --woodD: #5b3a20; --chalk: #2f6b47; --chalkD: #24563a; --roof: #3f8a5a; --roofD: #2c6a44; }
+  #musicBoard .frame { position: relative; background: var(--woodD); border: 3px solid var(--ink); padding: 0 8px 10px; box-shadow: 0 5px 0 var(--ink); }
+  #musicBoard .roof { margin: 0 -14px 8px; height: 34px; background: repeating-linear-gradient(90deg, var(--roof) 0 22px, var(--roofD) 22px 24px), var(--roof);
+    border: 3px solid var(--ink); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 17px; text-shadow: 2px 2px 0 var(--ink); }
+  #musicBoard .board { background: var(--chalk); border: 4px solid var(--wood); outline: 2px solid var(--ink); padding: 10px; position: relative;
+    background-image: radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px); background-size: 6px 6px; }
+  #musicBoard .tv { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #10140f; border: 3px solid var(--ink); }
+  #musicBoard .tv iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  #musicBoard .tap { display: none; position: absolute; inset: 0; z-index: 2; border: 0; background: rgba(20,30,20,.82); color: #fff; font: inherit; font-size: 18px; cursor: pointer; }
+  #musicBoard.blocked .tap { display: block; }
+  #musicBoard .now { color: #f4f1de; font-size: 14px; margin: 9px 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #musicBoard .ctl { display: flex; gap: 8px; justify-content: center; }
+  #musicBoard .ctl button { width: 52px; height: 38px; border: 2px solid var(--ink); background: #f4f1de; color: var(--ink); font-size: 17px; cursor: pointer; box-shadow: 0 3px 0 var(--ink); }
+  #musicBoard .ctl button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+  #musicBoard .pin { position: absolute; top: -6px; width: 10px; height: 10px; background: #e25555; border: 2px solid var(--ink); }
+  #side { display: none; }
+  body.screen #side { display: flex; position: fixed; right: 0; top: 78px; bottom: 0; width: var(--side, 420px); z-index: 6; flex-direction: column; gap: 18px; padding: 14px 18px 18px 6px; box-sizing: border-box; justify-content: space-between; }
+  body.screen #side #qrPanel { position: static; align-self: center; }
+  #musicSheet .wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 440px); }
+  #musicSheet .closeM { display: block; margin: 14px auto 0; }
+
   #qrPanel canvas { display: block; margin: 0 auto 8px; image-rendering: pixelated; }
   #qrPanel div { font-size: 15px; line-height: 1.5; }
   body.screen #topbar .chip { font-size: 20px; padding: 10px 16px; }
@@ -167,13 +189,23 @@
 <div id="menu">
   <button class="btn" data-act="make">🎨 <span id="menuMakeLabel">미니미 만들기</span></button>
   <button class="btn" data-act="list">📖 방명록 목록</button>
+  <button class="btn" data-act="music" id="menuMusic" style="display:none">🎵 식전 노래</button>
   <button class="btn" data-act="findme" id="menuFind" style="display:none">🔍 내 미니미 찾기</button>
   <button class="btn" data-act="screen" id="menuScreen" style="display:none">📺 큰 화면 모드</button>
   <button class="btn" data-act="admin" id="menuAdmin" style="display:none">🔑 관리자 로그인</button>
 </div>
 <button class="btn" id="fab" aria-label="메뉴">☰</button>
 
-<div id="qrPanel"><canvas id="qr"></canvas><div>QR을 찍고<br>내 미니미를 만들어 보세요!</div></div>
+<div id="side"><div id="sideMusic"></div><div id="qrPanel"><canvas id="qr"></canvas><div>QR을 찍고<br>내 미니미를 만들어 보세요!</div></div></div>
+<div id="musicBoard" style="display:none"><div class="frame">
+  <div class="roof">♪ 졸업식 식전 노래 ♪</div>
+  <div class="board"><span class="pin" style="left:10px"></span><span class="pin" style="right:10px"></span>
+    <div class="tv"><div class="screen-slot"></div><button class="tap" data-m="tap">▶ 눌러서 노래 시작</button></div>
+    <div class="now">♪</div>
+    <div class="ctl"><button data-m="prev" aria-label="이전 곡">⏮</button><button data-m="toggle" aria-label="재생/멈춤">▶</button><button data-m="next" aria-label="다음 곡">⏭</button></div>
+  </div>
+</div></div>
+<div class="sheet" id="musicSheet"><div class="wrap"><div id="sheetMusic"></div><button class="btn closeM" id="musicClose">닫기</button></div></div>
 <div id="adminCard"><div class="who"></div><div class="msg"></div><div class="row"><button class="kill">🗑 이 글 지우기</button><button class="close">닫기</button></div></div>
 <div id="toast"></div>
 
@@ -197,13 +229,14 @@
 <input type="file" id="file" accept="image/*" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="config.js?v=14"></script>
-<script src="filter.js?v=14"></script>
-<script src="minimi.js?v=14"></script>
-<script src="analyze.js?v=14"></script>
-<script src="world.js?v=14"></script>
-<script src="lib.js?v=14"></script>
-<script src="store.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script src="filter.js?v=15"></script>
+<script src="music.js?v=15"></script>
+<script src="minimi.js?v=15"></script>
+<script src="analyze.js?v=15"></script>
+<script src="world.js?v=15"></script>
+<script src="lib.js?v=15"></script>
+<script src="store.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

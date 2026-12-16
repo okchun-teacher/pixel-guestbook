@@ -26,7 +26,7 @@
   /* ================= 캔버스 · 카메라 ================= */
   const cv = $('#stage'), ctx = cv.getContext('2d');
   let dpr = 1, CW = 0, CH = 0, Z = 4, camX = 0, camY = 0;
-  let zMin = 1, zMax = 10, TOP = 0;
+  let zMin = 1, zMax = 10, TOP = 0, RIGHT = 0;   // RIGHT: 큰 화면 오른쪽 칸(초록 게시판·QR)이 차지하는 폭(기기 픽셀)
   const SU = 0.85;  // 캐릭터 도트 1칸 = 맵 0.85칸 (학교 맵 그림의 문·벤치 크기에 맞춤)
   // 휴대폰에서는 캐릭터 도트 1칸이 기기 픽셀 정수배가 되도록 확대 배율을 맞춤 (도트가 고르게 보이게)
   const snap = z => z;   // TOP: 위쪽 제목줄이 가리는 높이(기기 픽셀)
@@ -38,7 +38,10 @@
     cv.width = CW; cv.height = CH;
     TOP = Math.round((SCREEN ? 78 : 58) * dpr);
     if (SCREEN) {
-      zMin = Math.min(CW / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
+      const side = Math.round(clamp(innerWidth * 0.26, 380, 560));
+      document.body.style.setProperty('--side', side + 'px');
+      RIGHT = side * dpr;
+      zMin = Math.min((CW - RIGHT) / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
     } else {
       zMin = snap(Math.min(CW / Wd.W, (CH - TOP) / Wd.H) + 0.5 / SU);
       zMax = 150 * dpr / 64;                              // 가장 크게: 캐릭터 키 약 150px
@@ -47,8 +50,8 @@
     clampCam();
   }
   function clampCam() {
-    const vw = CW / Z, vh = CH / Z;
-    camX = vw >= Wd.W ? (Wd.W - vw) / 2 : clamp(camX, 0, Wd.W - vw);
+    const vw = CW / Z, vh = CH / Z, vwL = (CW - RIGHT) / Z;
+    camX = vwL >= Wd.W ? (Wd.W - vwL) / 2 : clamp(camX, 0, Wd.W - vw);
     const top = TOP / Z, vh2 = vh - top;
     camY = vh2 >= Wd.H ? -top - (vh2 - Wd.H) / 2 : clamp(camY, -top, Wd.H - vh);
   }
@@ -205,6 +208,7 @@
 
   /* ================= 효과(꽃가루) ================= */
   const parts = [];
+  const notes = []; let lastNote = 0;
   const PCOL = ['#ff6b6b', '#ffd54a', '#6bb8ff', '#ff9fbe', '#8be08b', '#ffffff', '#c7a2ff'];
   function burst(x, y, n) {
     for (let i = 0; i < n; i++) parts.push({ x, y, vx: rand(-40, 40), vy: rand(-70, -20), c: PCOL[i % PCOL.length], life: rand(1.2, 2.2) });
@@ -299,7 +303,7 @@
     const padX = Math.round(fpx * 0.75), padY = Math.round(fpx * 0.55), lh = Math.round(fpx * 1.35);
     const b = Math.max(2, Math.round(fpx * 0.17));
     const w = Math.round(lw + padX * 2), h = Math.round(lines.length * lh + padY * 2);
-    let x = Math.round(clamp(cx - w / 2, 4, CW - w - 4)), y = Math.round(bottom - h - b * 3);
+    let x = Math.round(clamp(cx - w / 2, 4, CW - RIGHT - w - 4)), y = Math.round(bottom - h - b * 3);
     const tailX = Math.round(clamp(cx, x + b * 4, x + w - b * 4));
     ctx.fillStyle = '#231816';
     ctx.fillRect(x + b, y, w - b * 2, h); ctx.fillRect(x, y + b, w, h - b * 2);
@@ -372,6 +376,22 @@
       placed.push([x - dpr, y - dpr, x + lb.width + dpr, y + lb.height + dpr]); drawn.push([lb, x, y]);
     }
     for (let i = drawn.length - 1; i >= 0; i--) ctx.drawImage(drawn[i][0], drawn[i][1], drawn[i][2]);
+    // 노래가 나오는 동안 지도 속 초록 게시판 위로 음표가 퐁퐁 (투명도 대신 색이 바뀌며 사라짐)
+    if (window.Music && Music.isPlaying()) {
+      if (t - lastNote > 700) { lastNote = t; notes.push({ x: rand(1112, 1250), y: 905, born: t, ch: Math.random() < .5 ? '♪' : '♫', col: (Math.random() * 3) | 0 }); }
+    }
+    if (notes.length) {
+      const npx = px11(SCREEN ? 22 : 15);
+      ctx.font = `${npx}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const COLS = [['#ffffff', '#cfd8c4'], ['#ffd54a', '#c9a23a'], ['#ff9eb8', '#c97a90']];
+      for (let i = notes.length - 1; i >= 0; i--) {
+        const n = notes[i], age = (t - n.born) / 1000;
+        if (age > 2.4) { notes.splice(i, 1); continue; }
+        const wx = n.x + Math.round(Math.sin(age * 3 + n.x) * 4), wy = n.y - Math.floor(age * 18);
+        ctx.fillStyle = COLS[n.col][age > 1.8 ? 1 : 0];
+        ctx.fillText(n.ch, Math.round((wx - camX) * Z), Math.round((wy - camY) * Z));
+      }
+    }
     // 내 캐릭터 표시 화살표
     if (mine && !(chars.get(myId) || {}).bubble) {
       const s = Math.max(2, Math.round(Z * 0.75)), bob = Math.round(Math.sin(t / 220) * 2 * s / 2);
@@ -506,6 +526,7 @@
     $('#bottom').style.display = (!hasMine && !SCREEN) ? 'flex' : 'none';
     $('#menuMakeLabel').textContent = hasMine ? '내 미니미 고치기' : '미니미 만들기';
     $('#menuFind').style.display = hasMine ? '' : 'none';
+    $('#menuMusic').style.display = (window.Music && Music.enabled && !SCREEN) ? '' : 'none';
     const admin = store && store.isAdmin();
     $('#menuScreen').style.display = (admin || WANT_ADMIN) ? '' : 'none';
     $('#adminBadge').style.display = admin ? 'block' : 'none';
@@ -526,6 +547,7 @@
     const act = b.dataset.act;
     if (act === 'make') openMake();
     else if (act === 'list') openList();
+    else if (act === 'music') { $('#musicSheet').classList.add('open'); Music.mount($('#sheetMusic'), { autoplay: true }); }
     else if (act === 'findme') { const c = chars.get(myId); if (c) { centerOn(c.x, c.y - 20); say(c, c.m, 5); } }
     else if (act === 'screen') { location.hash = 'screen'; location.reload(); }
     else if (act === 'admin') {
@@ -940,7 +962,7 @@
     if (!SCREEN || typeof qrcode === 'undefined') return;
     const url = location.origin + location.pathname;
     const q = qrcode(0, 'M'); q.addData(url); q.make();
-    const n = q.getModuleCount(), cell = Math.max(4, Math.floor(Math.min(innerWidth, innerHeight) * 0.22 / (n + 4)));
+    const n = q.getModuleCount(), cell = Math.max(4, Math.floor(Math.min(innerWidth, innerHeight) * 0.2 / (n + 4)));
     const c = $('#qr'); c.width = c.height = (n + 4) * cell;
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#231816';
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 2) * cell, (y + 2) * cell, cell, cell);
@@ -963,6 +985,13 @@
     for (const c of chars.values()) c.label = null;
     refreshUI();
     drawQR();
+    if (window.Music) {
+      Music.init();
+      const closeMusic = () => { Music.pause(); $('#musicSheet').classList.remove('open'); };
+      $('#musicClose').addEventListener('click', closeMusic);
+      $('#musicSheet').addEventListener('click', e => { if (e.target.id === 'musicSheet') closeMusic(); });
+      if (SCREEN && Music.enabled) Music.mount($('#sideMusic'), { autoplay: true });
+    }
     const ld = $('#loading'); ld.style.opacity = '0'; setTimeout(() => ld.remove(), 450);
     if (SCREEN && store.mode === 'demo') setInterval(() => store.simulateArrival(), 14000);
     if (WANT_ADMIN && store.mode === 'firebase' && !store.isAdmin()) toast('관리자는 ☰ 메뉴 → 관리자 로그인', 4000);
