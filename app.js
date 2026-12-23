@@ -54,7 +54,7 @@
     const vw = CW / Z, vh = CH / Z, vwL = (CW - RIGHT) / Z;
     camX = vwL >= Wd.W ? (Wd.W - vwL) / 2 : clamp(camX, 0, Wd.W - vw);
     const top = TOP / Z, vh2 = vh - top;
-    camY = vh2 >= Wd.H ? -top - (vh2 - Wd.H) / 2 : clamp(camY, -top, Wd.H - vh);
+    camY = vh2 >= Wd.H ? (SCREEN ? Wd.H - vh : -top - (vh2 - Wd.H) / 2) : clamp(camY, -top, Wd.H - vh);   // 큰 화면이 4:3이면 지도를 아래에 붙여 위쪽 빈 곳에 게시판·QR이 오게
   }
   function centerOn(x, y) { camX = x - CW / Z / 2; camY = y - CH / Z / 2; clampCam(); }
   function setZoom(nz, fx, fy) { // fx,fy: 기기 픽셀 기준 고정점
