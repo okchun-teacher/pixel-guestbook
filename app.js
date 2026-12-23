@@ -36,13 +36,13 @@
     dpr = Math.min(3, window.devicePixelRatio || 1);
     CW = Math.round(innerWidth * dpr); CH = Math.round(innerHeight * dpr);
     cv.width = CW; cv.height = CH;
-    TOP = SCREEN ? 0 : Math.round(58 * dpr);   // 큰 화면은 제목줄을 오른쪽 칸으로 옮겨서 지도가 화면 높이를 다 씀
+    TOP = SCREEN ? 0 : Math.round(58 * dpr);   // 큰 화면은 제목줄이 하늘 위에 떠 있어서 지도가 화면 전체를 씀
     if (SCREEN) {
-      // 지도는 화면 높이에 꽉 차게, 남는 오른쪽 폭은 게시판·QR 칸으로 (4:3 화면이면 칸을 380px로 두고 지도를 줄임)
-      const side = Math.round(clamp(innerWidth - innerHeight * Wd.W / Wd.H, 380, 680));
-      document.body.style.setProperty('--side', side + 'px');
-      RIGHT = side * dpr;
-      zMin = Math.min((CW - RIGHT) / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
+      // 지도는 화면 전체에 꽉 차게(16:9 맵). 노래 게시판·QR은 위쪽 양 모서리에 띄움
+      document.body.style.setProperty('--board', Math.round(clamp(innerWidth * 0.19, 300, 430)) + 'px');
+      document.body.style.setProperty('--qrw', Math.round(clamp(innerWidth * 0.16, 240, 380)) + 'px');
+      RIGHT = 0;
+      zMin = Math.min(CW / Wd.W, CH / Wd.H); zMax = zMin * 4; Z = zMin;
     } else {
       zMin = snap(Math.min(CW / Wd.W, (CH - TOP) / Wd.H) + 0.5 / SU);
       zMax = 150 * dpr / 64;                              // 가장 크게: 캐릭터 키 약 150px
@@ -64,7 +64,7 @@
   }
   window.addEventListener('resize', resize);
   resize();
-  centerOn(Wd.W / 2 + 18, 0); camY = -1e9; clampCam();   // 처음엔 학교가 보이게 맨 위에서 시작
+  centerOn(Wd.stage.x, Wd.stage.y - 90);   // 처음엔 현관·꽃길이 가운데 오게 (위쪽 하늘이 넓어서 맨 위에서 시작하지 않음)
 
   /* ================= 캐릭터 ================= */
   const spriteCache = new Map();
@@ -379,7 +379,7 @@
     for (let i = drawn.length - 1; i >= 0; i--) ctx.drawImage(drawn[i][0], drawn[i][1], drawn[i][2]);
     // 노래가 나오는 동안 지도 속 초록 게시판 위로 음표가 퐁퐁 (투명도 대신 색이 바뀌며 사라짐)
     if (window.Music && Music.isPlaying()) {
-      if (t - lastNote > 700) { lastNote = t; notes.push({ x: rand(1112, 1250), y: 905, born: t, ch: Math.random() < .5 ? '♪' : '♫', col: (Math.random() * 3) | 0 }); }
+      if (t - lastNote > 700) { lastNote = t; notes.push({ x: rand(Wd.board.x0, Wd.board.x1), y: Wd.board.y, born: t, ch: Math.random() < .5 ? '♪' : '♫', col: (Math.random() * 3) | 0 }); }
     }
     if (notes.length) {
       const npx = px11(SCREEN ? 22 : 15);
@@ -478,7 +478,7 @@
     } else if (gesture.type === 'drag') {
       if (Math.hypot(x - gesture.sx, y - gesture.sy) > 6 * dpr) gesture.moved = true;
       const c = gesture.c;
-      c.x = clamp(camX + x / Z, 20, Wd.W - 20); c.y = clamp(camY + y / Z + c.sp.foot * c.sp.u * 0.45, 440, Wd.H - 6);
+      c.x = clamp(camX + x / Z, 20, Wd.W - 20); c.y = clamp(camY + y / Z + c.sp.foot * c.sp.u * 0.45, Wd.minY, Wd.H - 6);
       c.tx = c.x; c.ty = c.y;
     }
   });
@@ -963,10 +963,10 @@
     if (!SCREEN || typeof qrcode === 'undefined') return;
     const url = location.origin + location.pathname;
     const q = qrcode(0, 'M'); q.addData(url); q.make();
-    // QR은 오른쪽 칸에서 노래 게시판 아래 남는 자리를 꽉 채우는 크기로 (게시판 폭과 비슷하게)
+    // QR은 왼쪽 위 칸 폭에 꽉 차게 (노래 게시판과 비슷한 크기)
     const p = $('#qrPanel'), cap = p.querySelector('div');
     const c = $('#qr'); c.width = c.height = 1;
-    const availW = p.clientWidth - 28, availH = p.clientHeight - 28 - cap.offsetHeight - 10;
+    const availW = p.clientWidth - 24, availH = innerHeight * 0.42;
     const n = q.getModuleCount(), cell = Math.max(3, Math.floor(Math.min(availW, availH) / (n + 4)));
     c.width = c.height = (n + 4) * cell;
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#231816';
@@ -989,7 +989,7 @@
     await fontReady;
     for (const c of chars.values()) c.label = null;
     refreshUI();
-    if (SCREEN) { $('#side').prepend($('#topbar')); window.addEventListener('resize', () => setTimeout(drawQR, 50)); }
+    if (SCREEN) window.addEventListener('resize', () => setTimeout(drawQR, 50));
     if (window.Music) {
       Music.init();
       const closeMusic = () => { Music.pause(); $('#musicSheet').classList.remove('open'); };
