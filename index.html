@@ -162,8 +162,11 @@
   #musicBoard .ctl button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
   #musicBoard .pin { position: absolute; top: -6px; width: 10px; height: 10px; background: #e25555; border: 2px solid var(--ink); }
   #side { display: none; }
-  body.screen #side { display: flex; position: fixed; right: 0; top: 78px; bottom: 0; width: var(--side, 420px); z-index: 6; flex-direction: column; gap: 18px; padding: 14px 18px 18px 6px; box-sizing: border-box; justify-content: space-between; }
-  body.screen #side #qrPanel { position: static; align-self: center; }
+  body.screen #side { display: flex; position: fixed; right: 0; top: 0; bottom: 0; width: var(--side, 420px); z-index: 6; flex-direction: column; gap: 16px; padding: 14px 18px 18px 8px; box-sizing: border-box; }
+  body.screen #side #topbar { position: static; pointer-events: auto; }
+  body.screen #side #topbar #title { flex: 1; text-align: center; }
+  body.screen #side #qrPanel { position: static; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box; }
+  body.screen #side #qrPanel div { font-size: 22px; line-height: 1.45; }
   #musicSheet .wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 440px); }
   #musicSheet .closeM { display: block; margin: 14px auto 0; }
 
@@ -229,14 +232,14 @@
 <input type="file" id="file" accept="image/*" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="config.js?v=16"></script>
-<script src="filter.js?v=16"></script>
-<script src="music.js?v=16"></script>
-<script src="minimi.js?v=16"></script>
-<script src="analyze.js?v=16"></script>
-<script src="world.js?v=16"></script>
-<script src="lib.js?v=16"></script>
-<script src="store.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="config.js?v=17"></script>
+<script src="filter.js?v=17"></script>
+<script src="music.js?v=17"></script>
+<script src="minimi.js?v=17"></script>
+<script src="analyze.js?v=17"></script>
+<script src="world.js?v=17"></script>
+<script src="lib.js?v=17"></script>
+<script src="store.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

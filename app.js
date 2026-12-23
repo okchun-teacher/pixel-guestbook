@@ -36,9 +36,10 @@
     dpr = Math.min(3, window.devicePixelRatio || 1);
     CW = Math.round(innerWidth * dpr); CH = Math.round(innerHeight * dpr);
     cv.width = CW; cv.height = CH;
-    TOP = Math.round((SCREEN ? 78 : 58) * dpr);
+    TOP = SCREEN ? 0 : Math.round(58 * dpr);   // 큰 화면은 제목줄을 오른쪽 칸으로 옮겨서 지도가 화면 높이를 다 씀
     if (SCREEN) {
-      const side = Math.round(clamp(innerWidth * 0.26, 380, 560));
+      // 지도는 화면 높이에 꽉 차게, 남는 오른쪽 폭은 게시판·QR 칸으로 (4:3 화면이면 칸을 380px로 두고 지도를 줄임)
+      const side = Math.round(clamp(innerWidth - innerHeight * Wd.W / Wd.H, 380, 680));
       document.body.style.setProperty('--side', side + 'px');
       RIGHT = side * dpr;
       zMin = Math.min((CW - RIGHT) / Wd.W, (CH - TOP) / Wd.H); zMax = zMin * 4; Z = zMin;
@@ -962,8 +963,12 @@
     if (!SCREEN || typeof qrcode === 'undefined') return;
     const url = location.origin + location.pathname;
     const q = qrcode(0, 'M'); q.addData(url); q.make();
-    const n = q.getModuleCount(), cell = Math.max(4, Math.floor(Math.min(innerWidth, innerHeight) * 0.2 / (n + 4)));
-    const c = $('#qr'); c.width = c.height = (n + 4) * cell;
+    // QR은 오른쪽 칸에서 노래 게시판 아래 남는 자리를 꽉 채우는 크기로 (게시판 폭과 비슷하게)
+    const p = $('#qrPanel'), cap = p.querySelector('div');
+    const c = $('#qr'); c.width = c.height = 1;
+    const availW = p.clientWidth - 28, availH = p.clientHeight - 28 - cap.offsetHeight - 10;
+    const n = q.getModuleCount(), cell = Math.max(3, Math.floor(Math.min(availW, availH) / (n + 4)));
+    c.width = c.height = (n + 4) * cell;
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#231816';
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 2) * cell, (y + 2) * cell, cell, cell);
   }
@@ -984,7 +989,7 @@
     await fontReady;
     for (const c of chars.values()) c.label = null;
     refreshUI();
-    drawQR();
+    if (SCREEN) { $('#side').prepend($('#topbar')); window.addEventListener('resize', () => setTimeout(drawQR, 50)); }
     if (window.Music) {
       Music.init();
       const closeMusic = () => { Music.pause(); $('#musicSheet').classList.remove('open'); };
@@ -992,6 +997,7 @@
       $('#musicSheet').addEventListener('click', e => { if (e.target.id === 'musicSheet') closeMusic(); });
       if (SCREEN && Music.enabled) Music.mount($('#sideMusic'), { autoplay: true });
     }
+    drawQR(); setTimeout(drawQR, 600);   // 게시판이 자리 잡은 뒤 남은 공간에 맞춰 다시 그림
     const ld = $('#loading'); ld.style.opacity = '0'; setTimeout(() => ld.remove(), 450);
     if (SCREEN && store.mode === 'demo') setInterval(() => store.simulateArrival(), 14000);
     if (WANT_ADMIN && store.mode === 'firebase' && !store.isAdmin()) toast('관리자는 ☰ 메뉴 → 관리자 로그인', 4000);
