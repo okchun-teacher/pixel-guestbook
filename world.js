@@ -38,7 +38,7 @@
 
   const img = new Image();
   img.decoding = 'async';
-  img.src = 'assets/school_map_wide.jpg?v=1';
+  img.src = 'assets/school_map_wide.jpg?v=2';   // 1920×1080 판 (구도는 1344판과 같아서 아래 좌표 그대로)
 
   const inR = (x, y, r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   function walkable(x, y) {
