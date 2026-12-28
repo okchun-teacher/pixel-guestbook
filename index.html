@@ -145,6 +145,10 @@
   body.screen #bottom, body.screen #fab, body.screen #menu { display: none !important; }
   #qrPanel { display: none; position: fixed; right: 18px; bottom: 18px; z-index: 6; background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 18px; padding: 14px; text-align: center; box-shadow: 0 5px 0 var(--ink); }
   body.screen #qrPanel { display: block; }
+  #pausedChip { position: fixed; left: 50%; top: calc(var(--safe-t, 0px) + 66px); transform: translate(-50%, -140%); transition: transform .2s; z-index: 20;
+    background: rgba(27,27,34,.92); color: #fff; border: 2px solid var(--ink); border-radius: 12px; padding: 7px 12px; font-size: 13px; white-space: nowrap; pointer-events: none; }
+  #pausedChip { visibility: hidden; }
+  #pausedChip.on { transform: translate(-50%, 0); visibility: visible; }
   /* ===== 식전 노래: 초록 게시판 ===== */
   #musicBoard { --wood: #8a5a32; --woodD: #5b3a20; --chalk: #2f6b47; --chalkD: #24563a; --roof: #3f8a5a; --roofD: #2c6a44; }
   #musicBoard .frame { position: relative; background: var(--woodD); border: 3px solid var(--ink); padding: 0 8px 10px; box-shadow: 0 5px 0 var(--ink); }
@@ -233,14 +237,14 @@
 <input type="file" id="file" accept="image/*" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="config.js?v=21"></script>
-<script src="filter.js?v=21"></script>
-<script src="music.js?v=21"></script>
-<script src="minimi.js?v=21"></script>
-<script src="analyze.js?v=21"></script>
-<script src="world.js?v=21"></script>
-<script src="lib.js?v=21"></script>
-<script src="store.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="config.js?v=22"></script>
+<script src="filter.js?v=22"></script>
+<script src="music.js?v=22"></script>
+<script src="minimi.js?v=22"></script>
+<script src="analyze.js?v=22"></script>
+<script src="world.js?v=22"></script>
+<script src="lib.js?v=22"></script>
+<script src="store.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

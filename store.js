@@ -38,18 +38,28 @@
       list.sort((a, b) => a.t - b.t);
       onChange(list, first.size >= BUCKETS);
     };
-    for (let i = 0; i < BUCKETS; i++) {
-      fsM.onSnapshot(fsM.doc(db, 'guestbook', 'b' + i), snap => {
-        buckets[i] = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : {};
-        first.add(i);
-        emit();
-      }, err => { first.add(i); onError && onError(err); emit(); });
+    // 실시간 듣기: 누가 글을 쓸 때마다 듣고 있는 기기마다 '읽기' 1회가 셈되므로,
+    // 휴대폰은 화면이 꺼지거나 오래 안 만지면 잠깐 멈췄다가(pause) 다시 볼 때 이어 듣기(resume)
+    let unsubs = [];
+    function listen() {
+      if (unsubs.length) return;
+      for (let i = 0; i < BUCKETS; i++) {
+        unsubs.push(fsM.onSnapshot(fsM.doc(db, 'guestbook', 'b' + i), snap => {
+          buckets[i] = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : {};
+          first.add(i);
+          emit();
+        }, err => { first.add(i); onError && onError(err); emit(); }));
+      }
     }
+    listen();
     const bucketRef = id => fsM.doc(db, 'guestbook', 'b' + (hash(id) % BUCKETS));
     const adminEmails = (cfg.adminEmails || []).map(s => String(s).toLowerCase());
 
     return {
       mode: 'firebase',
+      pause() { unsubs.forEach(u => u()); unsubs = []; },
+      resume() { listen(); },
+      isLive: () => unsubs.length > 0,
       myId: () => auth.currentUser && auth.currentUser.uid,
       isAdmin: () => {
         const u = auth.currentUser;
@@ -111,6 +121,7 @@
     const admin = /[?&]admin\b/.test(location.search) || location.hash === '#admin';
     return {
       mode: 'demo',
+      pause() { }, resume() { }, isLive: () => true,
       myId: () => myId,
       isAdmin: () => admin,
       async save(entry) {

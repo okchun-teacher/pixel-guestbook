@@ -34,6 +34,7 @@
 
   function resize() {
     dpr = Math.min(3, window.devicePixelRatio || 1);
+    if (SCREEN) dpr = Math.min(dpr, 1920 / innerWidth);   // 4K·QHD 화면에서도 1920 폭으로 그리고 늘려 보여 줌 (느린 학교 PC 대비)
     CW = Math.round(innerWidth * dpr); CH = Math.round(innerHeight * dpr);
     cv.width = CW; cv.height = CH;
     TOP = SCREEN ? 0 : Math.round(58 * dpr);   // 큰 화면은 제목줄이 하늘 위에 떠 있어서 지도가 화면 전체를 씀
@@ -114,6 +115,7 @@
       for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
         const nx = cx + ax, ny = cy + ay; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
         const n = ny * GW + nx; if (prev[n] !== -1 || (!g[n] && n !== goal)) continue;
+        if (ax && ay && (!g[cy * GW + nx] || !g[ny * GW + cx])) continue;   // 막힌 두 칸 사이를 대각선으로 빠져나가지 않게
         prev[n] = cur; q.push(n);
       }
     }
@@ -168,13 +170,19 @@
     c.mode = 'arrive';
     if (opts.follow) follow = { c, until: now() + 9000 };
     if (opts.gather) {
+      // 가까운 친구 14명이 둘러싸며 환영: 화단·울타리를 돌아서 걸어오고, 갈 수 없는 곳(철봉 마당)에 있는 친구는 빼기
       const others = [...chars.values()].filter(o => o !== c && o.mode !== 'held')
-        .map(o => ({ o, d: (o.x - c.tx) ** 2 + (o.y - c.ty) ** 2 })).sort((a, b) => a.d - b.d).slice(0, 14);
-      others.forEach(({ o }, i) => {
-        const a = (i / others.length) * Math.PI * 2 + rand(-0.15, 0.15), r = 44 + (i % 2) * 24;
-        [o.tx, o.ty] = nearestWalkable(c.tx + Math.cos(a) * r * 1.25, c.ty + Math.sin(a) * r * 0.75);
-        o.mode = 'gather'; o.greet = GREET[i % GREET.length]; o.gatherUntil = now() + 11000;
-      });
+        .map(o => ({ o, d: (o.x - c.tx) ** 2 + (o.y - c.ty) ** 2 })).sort((a, b) => a.d - b.d).slice(0, 20);
+      let k = 0;
+      for (const { o } of others) {
+        if (k >= 14) break;
+        const a = (k / 14) * Math.PI * 2 + rand(-0.15, 0.15), r = 44 + (k % 2) * 24;
+        const [gx, gy] = nearestWalkable(c.tx + Math.cos(a) * r * 1.25, c.ty + Math.sin(a) * r * 0.75);
+        const path = findPath(o.x, o.y, gx, gy);
+        if (!path.length) continue;
+        o.path = path; [o.tx, o.ty] = o.path.shift();
+        o.mode = 'gather'; o.greet = GREET[k % GREET.length]; o.gatherUntil = now() + 11000; k++;
+      }
     }
   }
 
@@ -226,7 +234,7 @@
       if (c.mode === 'walk' || c.mode === 'gather' || c.mode === 'arrive' || c.mode === 'go') {
         const sp = c.mode === 'walk' ? 15 : c.mode === 'gather' ? 42 : c.mode === 'go' ? 60 : 56;
         const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
-        if (d < 1 && c.mode === 'go' && c.path && c.path.length) { [c.tx, c.ty] = c.path.shift(); }
+        if (d < 1 && (c.mode === 'go' || c.mode === 'gather') && c.path && c.path.length) { [c.tx, c.ty] = c.path.shift(); }
         else if (d < 1) {
           if (c.mode === 'go') { c.wait = 12; }
           else if (c.mode === 'arrive') { say(c, c.m, 7); burst(c.x, c.y - 30, 46); c.wait = 9; }
@@ -315,12 +323,39 @@
     ctx.fillStyle = '#231816'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + padY + lh * i + lh / 2 + 1));
   }
+  // 미니미 그림을 화면 크기에 맞게 한 번만 곱게 줄여 두는 보관함 (매 장면마다 151명을 다시 줄이지 않게)
+  let mapCache = null;
+  const scaledCache = new Map();
+  function scaledSprite(src, w, h) {
+    if (w < 1 || h < 1) return src;
+    let m = scaledCache.get(src);
+    if (!m) { m = new Map(); scaledCache.set(src, m); }
+    const k = w + 'x' + h;
+    let cv = m.get(k);
+    if (!cv) {
+      if (m.size > 6) m.clear();   // 확대 비율을 자주 바꿔도 메모리가 쌓이지 않게
+      cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      g.drawImage(src, 0, 0, w, h); m.set(k, cv);
+    }
+    return cv;
+  }
   function draw() {
     ctx.fillStyle = '#5fa83a'; ctx.fillRect(0, 0, CW, CH);
     const ox = Math.round(-camX * Z), oy = Math.round(-camY * Z);
     if (Wd.image.complete && Wd.image.naturalWidth) {
-      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(Wd.image, ox, oy, Math.round(Wd.W * Z), Math.round(Wd.H * Z));
+      const mw = Math.round(Wd.W * Z), mh = Math.round(Wd.H * Z);
+      if (mw * mh <= 12e6) {   // 지도를 지금 확대 비율로 한 번만 곱게 줄여 두고, 매 장면에는 그대로 찍기 (큰 화면이 훨씬 가벼워짐)
+        if (!mapCache || mapCache.width !== mw || mapCache.height !== mh || mapCache.src !== Wd.image.src) {
+          mapCache = document.createElement('canvas'); mapCache.width = mw; mapCache.height = mh; mapCache.src = Wd.image.src;
+          const g = mapCache.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+          g.drawImage(Wd.image, 0, 0, mw, mh);
+        }
+        ctx.drawImage(mapCache, ox, oy);
+      } else {
+        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(Wd.image, ox, oy, mw, mh);
+      }
     }
     ctx.imageSmoothingEnabled = false;
 
@@ -360,7 +395,7 @@
         if (c.tx < c.x - 0.5 && walking) c.face = -1; else if (c.tx > c.x + 0.5 && walking) c.face = 1;
         ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
         ctx.save(); ctx.translate(dx + w / 2, dy + h); ctx.rotate(tilt);
-        ctx.drawImage(c.face === -1 ? sp.flip : sp.frames[0], -w / 2, -h, w, h);
+        ctx.drawImage(scaledSprite(c.face === -1 ? sp.flip : sp.frames[0], w, h), -w / 2, -h);
         ctx.restore(); ctx.imageSmoothingEnabled = false;
       } else ctx.drawImage(sp.frames[f], dx, dy, w, h);
       labels.push([c, Math.round(dx + w / 2), footY]);   // 이름표는 모든 캐릭터를 그린 뒤에 (앞 친구에게 가려지지 않게)
@@ -891,6 +926,25 @@
       submit
     ]));
   }
+
+  /* ================= 실시간 듣기 아끼기 (휴대폰) ================= */
+  // 휴대폰 화면이 꺼지거나 8분 동안 안 만지면 실시간 듣기를 잠깐 멈추고, 다시 보면 바로 이어짐 (큰 화면은 항상 켜 둠)
+  const IDLE_MS = 8 * 60 * 1000;
+  let lastAct = Date.now(), restPaused = false;
+  const pausedChip = el('div', { id: 'pausedChip', text: '⏸ 잠깐 쉬는 중 · 화면을 누르면 다시 이어져요' });
+  document.body.append(pausedChip);
+  function rest(show) {
+    if (!store || SCREEN || restPaused) return;
+    store.pause(); restPaused = true; pausedChip.classList.toggle('on', !!show);
+  }
+  function wake() {
+    lastAct = Date.now();
+    if (!restPaused || !store) return;
+    store.resume(); restPaused = false; pausedChip.classList.remove('on');
+  }
+  ['pointerdown', 'keydown', 'wheel'].forEach(ev => addEventListener(ev, wake, { passive: true, capture: true }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) rest(false); else wake(); });
+  setInterval(() => { if (!document.hidden && Date.now() - lastAct > IDLE_MS) rest(true); }, 30000);
 
   /* ================= 관리자: 캐릭터를 눌러 바로 지우기 ================= */
   const aCard = $('#adminCard'), aKill = aCard.querySelector('.kill');
