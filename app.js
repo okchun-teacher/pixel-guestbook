@@ -26,7 +26,7 @@
 
   /* ================= 캔버스 · 카메라 ================= */
   const cv = $('#stage'), ctx = cv.getContext('2d');
-  let dpr = 1, CW = 0, CH = 0, Z = 4, camX = 0, camY = 0;
+  let dpr = 1, CW = 0, CH = 0, Z = 4, camX = 0, camY = 0, lastZoomAt = 0;   // lastZoomAt: 확대·축소 중에는 미리 줄여 둔 그림을 새로 만들지 않음
   let zMin = 1, zMax = 10, TOP = 0, RIGHT = 0;   // RIGHT: 큰 화면 오른쪽 칸(초록 게시판·QR)이 차지하는 폭(기기 픽셀)
   const SU = 0.85;  // 캐릭터 도트 1칸 = 맵 0.85칸 (학교 맵 그림의 문·벤치 크기에 맞춤)
   // 휴대폰에서는 캐릭터 도트 1칸이 기기 픽셀 정수배가 되도록 확대 배율을 맞춤 (도트가 고르게 보이게)
@@ -61,7 +61,7 @@
   function centerOn(x, y) { camX = x - CW / Z / 2; camY = y - CH / Z / 2; clampCam(); }
   function setZoom(nz, fx, fy) { // fx,fy: 기기 픽셀 기준 고정점
     const wx = camX + fx / Z, wy = camY + fy / Z;
-    Z = clamp(nz, zMin, zMax);
+    Z = clamp(nz, zMin, zMax); lastZoomAt = performance.now();
     camX = wx - fx / Z; camY = wy - fy / Z; clampCam();
   }
   window.addEventListener('resize', resize);
@@ -200,6 +200,8 @@
           pendingWelcome = false;
           welcome(c, { gather: true, follow: true });
           toast(`${e.n}님, 환영해요! 🎉 빈 곳을 톡 누르면 내 미니미가 걸어가요`, 5000);
+        } else if (initialDone && now() < quietUntil) {
+          // 잠깐 쉬었다 다시 이어 받을 때: 그사이 들어온 친구들은 조용히 자리만 잡음 (환영·알림 몰아치기 방지)
         } else if (initialDone) {
           // 큰 화면: 한꺼번에 여러 명이 와도 정신없지 않게, 둘러싸는 환영은 8초에 한 번만 (나머지는 정문에서 걸어 들어오기만)
           const calm = SCREEN && now() - lastGather < 8000;
@@ -208,9 +210,11 @@
           if (SCREEN) feedPush(e); else toast(`${e.n}님이 들어왔어요!`);
         }
       } else {
+        const changed = c.l !== e.l || c.n !== e.n || c.m !== e.m;
         if (c.l !== e.l) { c.l = e.l; c.sp = sprites(e.l); burst(c.x, c.y - 20, 30); }
         if (c.n !== e.n) { c.n = e.n; c.label = null; }
         if (c.m !== e.m) { c.m = e.m; if (e.id === myId) say(c, c.m, 5); }
+        if (changed && SCREEN) feedUpdate(e);
       }
     }
     for (const id of [...chars.keys()]) if (!ids.has(id)) { chars.delete(id); feedRemove(id); }
@@ -249,6 +253,10 @@
       feedTimer = setTimeout(step, 900);
     };
     step();
+  }
+  function feedUpdate(e) {   // 고친 글은 목록 속 그 줄만 바꿔 끼움 (순서는 그대로)
+    const r = document.querySelector(`#feedList .fi[data-id="${CSS.escape(e.id)}"]`);
+    if (r) r.replaceWith(feedItem(e, false));
   }
   function feedRemove(id) { const r = document.querySelector(`#feedList .fi[data-id="${CSS.escape(id)}"]`); if (r) r.remove(); }
 
@@ -364,13 +372,14 @@
   let mapCache = null;
   const scaledCache = new Map();
   function scaledSprite(src, w, h) {
-    if (w < 1 || h < 1) return src;
+    if (w < 1 || h < 1) return null;
+    if (!SCREEN && performance.now() - lastZoomAt < 350) return null;   // 손가락으로 확대하는 중에는 그때그때 바로 그림
     let m = scaledCache.get(src);
     if (!m) { m = new Map(); scaledCache.set(src, m); }
     const k = w + 'x' + h;
     let cv = m.get(k);
     if (!cv) {
-      if (m.size > 6) m.clear();   // 확대 비율을 자주 바꿔도 메모리가 쌓이지 않게
+      if (m.size > (SCREEN ? 3 : 2)) m.clear();   // 확대 비율을 바꿔도 메모리가 쌓이지 않게
       cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
       g.drawImage(src, 0, 0, w, h); m.set(k, cv);
@@ -382,7 +391,8 @@
     const ox = Math.round(-camX * Z), oy = Math.round(-camY * Z);
     if (Wd.image.complete && Wd.image.naturalWidth) {
       const mw = Math.round(Wd.W * Z), mh = Math.round(Wd.H * Z);
-      if (mw * mh <= 12e6) {   // 지도를 지금 확대 비율로 한 번만 곱게 줄여 두고, 매 장면에는 그대로 찍기 (큰 화면이 훨씬 가벼워짐)
+      const zooming = !SCREEN && performance.now() - lastZoomAt < 350;
+      if (mw * mh <= 12e6 && !(zooming && !(mapCache && mapCache.width === mw))) {   // 지도를 지금 확대 비율로 한 번만 곱게 줄여 두고, 매 장면에는 그대로 찍기 (큰 화면이 훨씬 가벼워짐)
         if (!mapCache || mapCache.width !== mw || mapCache.height !== mh || mapCache.src !== Wd.image.src) {
           mapCache = document.createElement('canvas'); mapCache.width = mw; mapCache.height = mh; mapCache.src = Wd.image.src;
           const g = mapCache.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
@@ -432,7 +442,8 @@
         if (c.tx < c.x - 0.5 && walking) c.face = -1; else if (c.tx > c.x + 0.5 && walking) c.face = 1;
         ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
         ctx.save(); ctx.translate(dx + w / 2, dy + h); ctx.rotate(tilt);
-        ctx.drawImage(scaledSprite(c.face === -1 ? sp.flip : sp.frames[0], w, h), -w / 2, -h);
+        const srcImg = c.face === -1 ? sp.flip : sp.frames[0], pre = scaledSprite(srcImg, w, h);
+        if (pre) ctx.drawImage(pre, -w / 2, -h); else ctx.drawImage(srcImg, -w / 2, -h, w, h);
         ctx.restore(); ctx.imageSmoothingEnabled = false;
       } else ctx.drawImage(sp.frames[f], dx, dy, w, h);
       labels.push([c, Math.round(dx + w / 2), footY]);   // 이름표는 모든 캐릭터를 그린 뒤에 (앞 친구에게 가려지지 않게)
@@ -956,6 +967,7 @@
       if (!m) { err.textContent = '졸업 응원 한마디를 적어 주세요.'; return; }
       if (len(m) > CFG.maxMessage) { err.textContent = `한마디는 ${CFG.maxMessage}글자까지 쓸 수 있어요.`; return; }
       if (isBad(n) || isBad(m)) { err.textContent = '고운 말로 다시 써 볼까요? 🙂'; return; }
+      if (MATCHTEST) { err.textContent = '테스트 모드(?test)에서는 방명록에 저장하지 않아요.'; return; }
       err.textContent = ''; submit.disabled = true; submit.textContent = '저장 중…';
       try {
         if (!chars.has(myId)) pendingWelcome = true;
@@ -978,7 +990,7 @@
   /* ================= 실시간 듣기 아끼기 (휴대폰) ================= */
   // 휴대폰 화면이 꺼지거나 8분 동안 안 만지면 실시간 듣기를 잠깐 멈추고, 다시 보면 바로 이어짐 (큰 화면은 항상 켜 둠)
   const IDLE_MS = 8 * 60 * 1000;
-  let lastAct = Date.now(), restPaused = false;
+  let lastAct = Date.now(), restPaused = false, quietUntil = 0;
   const pausedChip = el('div', { id: 'pausedChip', text: '⏸ 잠깐 쉬는 중 · 화면을 누르면 다시 이어져요' });
   document.body.append(pausedChip);
   function rest(show) {
@@ -988,7 +1000,7 @@
   function wake() {
     lastAct = Date.now();
     if (!restPaused || !store) return;
-    store.resume(); restPaused = false; pausedChip.classList.remove('on');
+    quietUntil = now() + 4000; store.resume(); restPaused = false; pausedChip.classList.remove('on');
   }
   ['pointerdown', 'keydown', 'wheel'].forEach(ev => addEventListener(ev, wake, { passive: true, capture: true }));
   document.addEventListener('visibilitychange', () => { if (document.hidden) rest(false); else wake(); });
