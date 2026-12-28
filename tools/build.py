@@ -20,6 +20,33 @@ def skin_like(p):
     cr = 128 + 0.5*r - 0.418688*g - 0.081312*b
     return (y > 120) & (cr > 135) & (cr < 175) & (cb > 85) & (cb < 128)
 
+def hair_color(rgb, vis, H, W):
+    """머리색: 얼굴(살색)을 먼저 찾고, 눈 위 앞머리 띠와 얼굴 양옆(관자놀이)에서 읽음.
+    모자를 써도 모자 색이 아니라 머리색이 잡히고, 윤곽선처럼 아주 어두운 무리는 건너뜀"""
+    sk = skin_like(rgb) & vis; sk[int(H * 0.55):] = False
+    lab, n = ndi.label(sk)
+    if not n: return None
+    sizes = ndi.sum(sk, lab, range(1, n + 1)); face = lab == (int(np.argmax(sizes)) + 1)
+    ys, xs = np.where(face); fy0, fy1, fx0, fx1 = ys.min(), ys.max(), xs.min(), xs.max()
+    fh, fw = fy1 - fy0 + 1, fx1 - fx0 + 1
+    m = np.zeros((H, W), bool)
+    m[max(0, int(fy0 - fh * 0.14)):fy0 + 1, fx0:fx1 + 1] = True                                   # 앞머리
+    m[fy0:int(fy0 + fh * 0.6), max(0, int(fx0 - fw * 0.22)):fx0] = True                            # 왼쪽 옆머리
+    m[fy0:int(fy0 + fh * 0.6), fx1 + 1:min(W, int(fx1 + fw * 0.22))] = True                        # 오른쪽 옆머리
+    m &= vis & ~skin_like(rgb) & (rgb.min(2) < 245)
+    px = rgb[m].astype(float)
+    if len(px) < 20: return None
+    k = 3; order = np.argsort(px.sum(1)); c = px[order[np.linspace(0, len(px) - 1, k).astype(int)]].copy()
+    for _ in range(10):
+        lab2 = ((px[:, None, :] - c[None]) ** 2).sum(-1).argmin(1)
+        for j in range(k):
+            if (lab2 == j).any(): c[j] = px[lab2 == j].mean(0)
+    cnt = np.bincount(lab2, minlength=k) / len(px)
+    lum = c @ np.array([0.299, 0.587, 0.114])
+    cand = [j for j in range(k) if cnt[j] >= 0.22 and lum[j] > 45]   # 윤곽선(아주 어두운 무리)은 다른 후보가 있으면 제외
+    j = max(cand, key=lambda j: cnt[j]) if cand else int(cnt.argmax())
+    return c[j].round().astype(int).tolist(), float(cnt[j])
+
 def dominant(px, k=3):
     if len(px) < 8: return None
     px = px.astype(float)
@@ -84,7 +111,7 @@ for path, ymf, mh, tag, how in sheets:
             m &= notskin
             if extra is not None: m &= extra
             return rgb[m]
-        hair = dominant(region(0.03, 0.30, 0.15, 0.85, notwhite))
+        hair = hair_color(rgb, vis, H, W) or dominant(region(0.03, 0.30, 0.15, 0.85, notwhite))
         hair_c = np.array(hair[0]) if hair else np.array([40, 30, 30])
         side = np.concatenate([region(0.40, 0.62, 0.0, 0.2), region(0.40, 0.62, 0.8, 1.0)])
         long_frac = float((np.abs(side - hair_c).sum(1) < 70).mean()) if len(side) else 0.0
@@ -92,6 +119,18 @@ for path, ymf, mh, tag, how in sheets:
         bottom = dominant(region(0.76, 0.86, 0.25, 0.75))
         items.append(dict(id=f'{tag}{i+1:02d}', img=small, u=u, hair=hair[0] if hair else None, long=round(long_frac, 2),
                           top=top[0] if top else None, bottom=bottom[0] if bottom else None))
+
+# 머리색을 그림에서 자동으로 읽기 어려운 친구들 (금발·분홍·은발은 윤곽선에 묻히고, 모자는 머리를 가림) → 눈으로 보고 직접 정한 값
+HAIR_FIX = {
+    'b05': '#e7a0b4', 'b06': '#e6cf8a', 'b13': '#ecd394', 'c08': '#3e3030', 'c19': '#4a3830',
+    'd14': '#bdb8b8', 'd15': '#cfcaca', 'd21': '#d9c39a', 'd24': '#b9a9b0', 'd27': '#d98aa0', 'd31': '#dcc6a0',
+    'd34': '#ecd5d8', 'd35': '#e895ad', 'd46': '#5a4038',
+    'e02': '#e8c48a', 'f02': '#e8c48a', 'e04': '#c9c6c9', 'f07': '#8a5a3a',
+    'g03': '#e8c770', 'h02': '#e8d5a8', 'h05': '#2a2626',
+}
+for it in items:
+    if it['id'] in HAIR_FIX:
+        hx = HAIR_FIX[it['id']].lstrip('#'); it['hair'] = [int(hx[i:i + 2], 16) for i in (0, 2, 4)]
 
 # 머리 길이·안경·모자 (그림을 보고 직접 붙인 값)
 TAGS_L = set("""a01 a02 b01 b03 b05 b07 b09 b11 b13 b15 b17 b19 c02 c04 c06 c08 c10 c11 c13 c15 c17 c19 c22 c24 c26 c28 c30 d01 d02 d03 d05 d06 d07 d08 d09 d10 d11 d12 d13 d14 d15 d16 d17 d18 d19 d21 d23 d24 d25 d27 d28 d30 d31 d33 d36 d37 d38 d39 d43 d46 d47 d48 h03 h06 h07 h08 h10 h11 h12""".split())

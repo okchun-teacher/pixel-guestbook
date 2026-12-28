@@ -13,6 +13,7 @@
   const hash = location.hash.replace('#', '');
   const SCREEN = params.has('screen') || hash === 'screen';
   const WANT_ADMIN = params.has('admin') || hash === 'admin';
+  const MATCHTEST = params.has('test');   // ?test : 사진 추천 정확도 확인용 (읽은 값과 후보 8개를 보여 주고, 저장은 하지 않음)
   if (SCREEN) document.body.classList.add('screen');
   const FONT = 'Galmuri11, Galmuri9, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -140,7 +141,7 @@
     [c.tx, c.ty] = c.path.shift(); c.mode = 'go'; c.bubble = null;
     tapMark = { x, y, t: now() };
   }
-  const randomSpot = () => Wd.randomSpot();
+  const randomSpot = () => Wd.randomSpot(SCREEN);   // 큰 화면은 왼쪽 철봉 마당이 축하 목록에 가려져서 거기엔 두지 않음
   const chars = new Map();
   let myId = null, store = null, initialDone = false, pendingWelcome = false;
 
@@ -200,8 +201,11 @@
           welcome(c, { gather: true, follow: true });
           toast(`${e.n}님, 환영해요! 🎉 빈 곳을 톡 누르면 내 미니미가 걸어가요`, 5000);
         } else if (initialDone) {
-          welcome(c, { gather: SCREEN, follow: SCREEN });
-          toast(`${e.n}님이 들어왔어요!`);
+          // 큰 화면: 한꺼번에 여러 명이 와도 정신없지 않게, 둘러싸는 환영은 8초에 한 번만 (나머지는 정문에서 걸어 들어오기만)
+          const calm = SCREEN && now() - lastGather < 8000;
+          if (SCREEN && !calm) lastGather = now();
+          welcome(c, { gather: SCREEN && !calm, follow: false });
+          if (SCREEN) feedPush(e); else toast(`${e.n}님이 들어왔어요!`);
         }
       } else {
         if (c.l !== e.l) { c.l = e.l; c.sp = sprites(e.l); burst(c.x, c.y - 20, 30); }
@@ -209,11 +213,44 @@
         if (c.m !== e.m) { c.m = e.m; if (e.id === myId) say(c, c.m, 5); }
       }
     }
-    for (const id of [...chars.keys()]) if (!ids.has(id)) chars.delete(id);
+    for (const id of [...chars.keys()]) if (!ids.has(id)) { chars.delete(id); feedRemove(id); }
+    if (ready && !initialDone && SCREEN) feedInit(list);
     if (ready) initialDone = true;
     refreshUI();
     if ($('#listSheet').classList.contains('open')) renderList();
   }
+
+  /* ================= 큰 화면: 왼쪽 세로 '새로 온 축하' 목록 ================= */
+  // 새 글은 맨 위에 한 줄씩 차례로 들어오고 잠깐만 노랗게 표시 (여러 명이 한꺼번에 와도 0.9초 간격으로 줄 서서 들어옴)
+  let lastGather = 0;
+  const feedQ = [];
+  let feedTimer = 0;
+  function feedItem(e, fresh) {
+    const row = el('div', { class: 'fi' + (fresh ? ' new' : '') });
+    row.dataset.id = e.id;
+    const th = el('div', { class: 'fth' }); th.append(anyPreview(e.l, 0.42));
+    row.append(th, el('div', { class: 'ftx' }, [el('b', { text: e.n }), el('span', { text: e.m })]));
+    if (fresh) setTimeout(() => row.classList.remove('new'), 3500);
+    return row;
+  }
+  function feedInit(list) {
+    const box = $('#feedList'); if (!box) return;
+    box.innerHTML = '';
+    [...list].sort((p, q) => q.t - p.t).slice(0, 8).forEach(e => box.append(feedItem(e, false)));
+  }
+  function feedPush(e) {
+    feedQ.push(e);
+    if (feedTimer) return;
+    const step = () => {
+      const x = feedQ.shift();
+      if (!x) { feedTimer = 0; return; }
+      const box = $('#feedList');
+      if (box) { feedRemove(x.id); box.prepend(feedItem(x, true)); while (box.children.length > 8) box.lastChild.remove(); }
+      feedTimer = setTimeout(step, 900);
+    };
+    step();
+  }
+  function feedRemove(id) { const r = document.querySelector(`#feedList .fi[data-id="${CSS.escape(id)}"]`); if (r) r.remove(); }
 
   /* ================= 효과(꽃가루) ================= */
   const parts = [];
@@ -723,7 +760,7 @@
       setTimeout(() => {
         try {
           mk.res = PhotoAnalyze.analyze(mk.photo, Math.round(x), Math.round(y));
-          mk.cands = MinimiLib.match(mk.res.features, 4).map(MinimiLib.code);
+          mk.cands = MinimiLib.match(mk.res.features, MATCHTEST ? 8 : 4).map(MinimiLib.code);
         } catch (err) {
           console.error(err);
           mk.cands = [0, 1, 2, 3].map(() => MinimiLib.code(MinimiLib.random()));
@@ -757,12 +794,23 @@
       }
     });
     mk.revealed = true;
+    if (MATCHTEST && mk.res) {   // 테스트 모드: 사진에서 무엇을 읽었는지 보여 줌
+      const f = mk.res.features, sw = (hex, label) => el('span', { class: 'tsw' }, [el('i', { style: 'background:' + (hex || '#0000') }), document.createTextNode(label)]);
+      const LEN = { long: '긴 머리', bob: '단발', short: '짧은 머리' };
+      body.append(el('div', { class: 'testbox' }, [
+        el('div', { class: 'tt', text: '🔎 사진에서 읽은 것 (테스트 모드 · 사진은 이 폰 밖으로 나가지 않아요)' }),
+        el('div', { class: 'trow' }, [sw(f.hair, '머리'), sw(f.top, '윗옷'), sw(f.bottom, '아래옷')]),
+        el('div', { class: 'trow', text: `${LEN[f.len] || f.len}${f.unsure ? ' (확실하지 않음)' : ''} · 안경 ${f.gl ? '있음' : '없음'}` }),
+        el('div', { class: 'trow', text: '위 왼쪽부터 가까운 순서예요. 몇 번째에 닮은 미니미가 있는지 봐 주세요.' })
+      ]));
+    }
     const more = el('div', { style: 'text-align:center;margin-top:10px' }, [el('button', {
       class: 'linkbtn', text: '👀 마음에 드는 게 없으면 전체 목록에서 고르기', onclick: () => { mk.from = 'gallery'; go('gallery'); }
     })]);
     body.append(grid, more);
     foot.append(el('div', { class: 'row' }, [
-      el('button', { class: 'btn ghost', text: '다른 사진', onclick: () => { mk.revealed = false; go('start'); } }), okBtn
+      el('button', { class: 'btn ghost', text: '다른 사진', onclick: () => { mk.revealed = false; go('start'); } }),
+      MATCHTEST ? el('button', { class: 'btn', text: '다시 탭하기', onclick: () => { mk.revealed = false; go('tap'); } }) : okBtn
     ]));
   }
 
@@ -1025,6 +1073,7 @@
     c.width = c.height = (n + 4) * cell;
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#231816';
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 2) * cell, (y + 2) * cell, cell, cell);
+    if (SCREEN) { const r = $('#qrPanel').getBoundingClientRect(); document.body.style.setProperty('--feedTop', Math.round(r.bottom + 12) + 'px'); }
   }
 
   /* ================= 시작 ================= */
@@ -1053,7 +1102,7 @@
     }
     drawQR(); setTimeout(drawQR, 600);   // 게시판이 자리 잡은 뒤 남은 공간에 맞춰 다시 그림
     const ld = $('#loading'); ld.style.opacity = '0'; setTimeout(() => ld.remove(), 450);
-    if (SCREEN && store.mode === 'demo') setInterval(() => store.simulateArrival(), 14000);
+    if (SCREEN && store.mode === 'demo') setInterval(() => store.simulateArrival(), params.has('burst') ? 700 : 14000);   // ?burst : 한꺼번에 몰려오는 상황 시험
     if (WANT_ADMIN && store.mode === 'firebase' && !store.isAdmin()) toast('관리자는 ☰ 메뉴 → 관리자 로그인', 4000);
   }
   start();

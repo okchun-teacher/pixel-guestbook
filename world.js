@@ -55,10 +55,12 @@
   const areas = WALK.map(r => (r[2] - r[0]) * (r[3] - r[1]));
   const total = areas.reduce((a, b) => a + b, 0);
   const STAGE = S([558, 470]);
-  function randomSpot() {
+  const YARD = WALK.length - 1;   // 마지막 칸 = 왼쪽 철봉 마당
+  function randomSpot(skipYard) {
     for (let t = 0; t < 300; t++) {
       let p = Math.random() * total, i = 0;
       while (p > areas[i]) { p -= areas[i]; i++; }
+      if (skipYard && i === YARD) continue;
       const r = WALK[i];
       const x = r[0] + Math.random() * (r[2] - r[0]), y = r[1] + 14 + Math.random() * Math.max(1, r[3] - r[1] - 14);
       if (walkable(x, y)) return [x, y];
