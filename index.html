@@ -186,8 +186,6 @@
   body.screen #side #qrPanel { position: absolute; left: 14px; top: 14px; right: auto; bottom: auto; width: var(--qrw, 300px); box-sizing: border-box; padding: 12px; pointer-events: auto; }
   body.screen #side #qrPanel div { font-size: 18px; line-height: 1.4; }
   body.screen #topbar { left: 50%; right: auto; transform: translateX(-50%); top: 12px; }
-  #musicSheet .wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 440px); }
-  #musicSheet .closeM { display: block; margin: 14px auto 0; }
 
   #qrPanel canvas { display: block; margin: 0 auto 8px; image-rendering: pixelated; }
   #qrPanel div { font-size: 15px; line-height: 1.5; }
@@ -211,7 +209,6 @@
 <div id="menu">
   <button class="btn" data-act="make">🎨 <span id="menuMakeLabel">미니미 만들기</span></button>
   <button class="btn" data-act="list">📖 방명록 목록</button>
-  <button class="btn" data-act="music" id="menuMusic" style="display:none">🎵 식전 노래</button>
   <button class="btn" data-act="findme" id="menuFind" style="display:none">🔍 내 미니미 찾기</button>
   <button class="btn" data-act="screen" id="menuScreen" style="display:none">📺 큰 화면 모드</button>
   <button class="btn" data-act="admin" id="menuAdmin" style="display:none">🔑 관리자 로그인</button>
@@ -227,7 +224,6 @@
     <div class="ctl"><button data-m="prev" aria-label="이전 곡">⏮</button><button data-m="toggle" aria-label="재생/멈춤">▶</button><button data-m="next" aria-label="다음 곡">⏭</button></div>
   </div>
 </div></div>
-<div class="sheet" id="musicSheet"><div class="wrap"><div id="sheetMusic"></div><button class="btn closeM" id="musicClose">닫기</button></div></div>
 <div id="adminCard"><div class="who"></div><div class="msg"></div><div class="row"><button class="kill">🗑 이 글 지우기</button><button class="close">닫기</button></div></div>
 <div id="toast"></div>
 
@@ -251,14 +247,14 @@
 <input type="file" id="file" accept="image/*" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
-<script src="config.js?v=25"></script>
-<script src="filter.js?v=25"></script>
-<script src="music.js?v=25"></script>
-<script src="minimi.js?v=25"></script>
-<script src="analyze.js?v=25"></script>
-<script src="world.js?v=25"></script>
-<script src="lib.js?v=25"></script>
-<script src="store.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="config.js?v=26"></script>
+<script src="filter.js?v=26"></script>
+<script src="music.js?v=26"></script>
+<script src="minimi.js?v=26"></script>
+<script src="analyze.js?v=26"></script>
+<script src="world.js?v=26"></script>
+<script src="lib.js?v=26"></script>
+<script src="store.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

@@ -11,8 +11,8 @@ window.GUESTBOOK_CONFIG = {
   maxName: 8,
   maxMessage: 30,
 
-  // 식전 노래: 유튜브 재생목록 ID (주소의 list= 뒤). 큰 화면에서는 오른쪽 초록 게시판에서 이어서 재생,
-  // 휴대폰에서는 메뉴 '🎵 식전 노래'를 눌렀을 때만 재생. 끄려면 playlist 를 '' 로.
+  // 식전 노래: 유튜브 재생목록 ID (주소의 list= 뒤). 큰 화면(?screen) 오른쪽 위 초록 게시판에서만 이어서 재생.
+  // 휴대폰 화면에는 나오지 않음. 끄려면 playlist 를 '' 로.
   music: { playlist: 'PLH4e3PdVjK3UmIoh9ugPzC9tsD45y9VCI' },
 
   // 더 막고 싶은 말 (기본 금지어 목록은 filter.js 에 있어요). 예: ['나쁜말', '유행어']

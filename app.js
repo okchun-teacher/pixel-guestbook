@@ -610,7 +610,6 @@
     $('#bottom').style.display = (!hasMine && !SCREEN) ? 'flex' : 'none';
     $('#menuMakeLabel').textContent = hasMine ? '내 미니미 고치기' : '미니미 만들기';
     $('#menuFind').style.display = hasMine ? '' : 'none';
-    $('#menuMusic').style.display = (window.Music && Music.enabled && !SCREEN) ? '' : 'none';
     const admin = store && store.isAdmin();
     $('#menuScreen').style.display = (admin || WANT_ADMIN) ? '' : 'none';
     $('#adminBadge').style.display = admin ? 'block' : 'none';
@@ -631,7 +630,6 @@
     const act = b.dataset.act;
     if (act === 'make') openMake();
     else if (act === 'list') openList();
-    else if (act === 'music') { $('#musicSheet').classList.add('open'); Music.mount($('#sheetMusic'), { autoplay: true }); }
     else if (act === 'findme') { const c = chars.get(myId); if (c) { centerOn(c.x, c.y - 20); say(c, c.m, 5); } }
     else if (act === 'screen') { location.hash = 'screen'; location.reload(); }
     else if (act === 'admin') {
@@ -1105,12 +1103,9 @@
     for (const c of chars.values()) c.label = null;
     refreshUI();
     if (SCREEN) window.addEventListener('resize', () => setTimeout(drawQR, 50));
-    if (window.Music) {
+    if (window.Music && SCREEN && Music.enabled) {   // 식전 노래는 큰 화면에서만 (휴대폰에는 없음)
       Music.init();
-      const closeMusic = () => { Music.pause(); $('#musicSheet').classList.remove('open'); };
-      $('#musicClose').addEventListener('click', closeMusic);
-      $('#musicSheet').addEventListener('click', e => { if (e.target.id === 'musicSheet') closeMusic(); });
-      if (SCREEN && Music.enabled) Music.mount($('#sideMusic'), { autoplay: true });
+      Music.mount($('#sideMusic'), { autoplay: true });
     }
     drawQR(); setTimeout(drawQR, 600);   // 게시판이 자리 잡은 뒤 남은 공간에 맞춰 다시 그림
     const ld = $('#loading'); ld.style.opacity = '0'; setTimeout(() => ld.remove(), 450);
