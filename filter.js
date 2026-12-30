@@ -29,7 +29,10 @@
   // 3) 성적인 말
   const SEXUAL = ['섹스', 'ㅅㅅ하', '야동', '자위', '딸딸이', '꼴려', '꼴림', '앙기모띠', '기모띠', 'sex', 'porn'];
   // 4) 초등학생 유행어 중 졸업식에 어울리지 않는 말 (선생님이 알려 주신 말)
-  const SLANG = ['줴제이야', '줴줴이야', '줴'];   // '줴'는 보통 말에 거의 안 쓰여서 글자 자체를 막음 (줴줴·줴제 등 변형까지)
+  const SLANG = ['줴제이야', '줴줴이야', '줴', '샤갈', '원더재빈', '닥터후', 'doctorwho', 'drwho'];
+  // 5) 정치인 이름·별명 (졸업식 방명록에 맞지 않아서 대통령 이름은 모두 같은 기준으로 막음)
+  const POLITICS = ['이승만', '윤보선', '박정희', '최규하', '전두환', '노태우', '김영삼', '김대중', '노무현', '이명박', '박근혜', '문재인', '윤석열', '이재명',
+    '굥', '찢재명', '이죄명', '쥐박', '닭근혜', '문재앙', '문죄인'];   // '줴'는 보통 말에 거의 안 쓰여서 글자 자체를 막음 (줴줴·줴제 등 변형까지)
   // 한 글자만 따로 쓰면 안 되는 말 (단어 안에서는 괜찮음: 엄마·엄청 OK, '엄' 혼자는 X)
   const SOLO = ['엄'];
   const SOLO_OK_NEXT = { '엄': ['마', '빠', '청', '격', '지', '숙', '살', '두', '선'] };   // "엄 마"처럼 띄어 써도 단어가 되는 경우
@@ -39,7 +42,7 @@
     '애비뉴', '운지버섯', '홍어회', '홍어삼합'];
 
   const CFG = (window.GUESTBOOK_CONFIG || {});
-  const WORDS = SWEAR.concat(HATE, SEXUAL, SLANG, CFG.bannedWords || []).map(w => String(w).toLowerCase());
+  const WORDS = SWEAR.concat(HATE, SEXUAL, SLANG, POLITICS, CFG.bannedWords || []).map(w => String(w).toLowerCase());
 
   // 숫자 끼운 욕(18놈, 시1발 등)은 숫자를 지우기 전에 따로 봐요
   const RAW_PATTERNS = [/(?<![0-9])18(놈|새|롬)/, /ㅗ\s*$/];
@@ -89,13 +92,12 @@
     }
     // 단어 경계를 넘는 경우: 앞 단어 끝 + 한 글자짜리 다음 토막 (예: "개 새끼"는 이미 잡힘, "시 발놈")
     for (let i = 0; i + 1 < f.words.length; i++) {
-      if (f.words[i].length > 2 && f.words[i + 1].length > 2) continue;
       const pair = f.words[i] + f.words[i + 1];
       for (const w of WORDS) if (pair.includes(w) && !f.words[i].includes(w) && !f.words[i + 1].includes(w)) {
         // 두 단어 모두 길면 우연히 이어진 것으로 보고 넘어감 (다시 발표 → "다시발표")
         const cut = pair.indexOf(w);
         if (cut + w.length <= f.words[i].length || cut >= f.words[i].length) continue;
-        if (f.words[i].length >= 2 && f.words[i + 1].length >= 2) continue;
+        if (f.words[i].length >= 2 && f.words[i + 1].length >= 2 && w.length < 4) continue;   // 짧은 말은 우연히 이어진 것으로 봄 (다시 발표 → "시발" 아님), 4글자 이상은 띄어 써도 막음 (원더 재빈)
         return { bad: true, word: w };
       }
     }
